@@ -19,6 +19,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => 
     { id: 'register', label: t('register'), icon: 'fa-user-plus' },
     { id: 'list', label: t('approved_students'), icon: 'fa-users' },
     { id: 'manage-courses', label: t('manage_courses'), icon: 'fa-layer-group' },
+    { id: 'emails-log', label: language === 'so' ? 'E-mailyada Diray' : 'Sent Emails', icon: 'fa-envelope-open-text' },
     { id: 'ai-insights', label: t('ai_insights'), icon: 'fa-robot' },
     { id: 'student-chat', label: language === 'so' ? 'Wada-hadalka (Chat)' : 'Student Chat', icon: 'fa-comments' },
     { id: 'languages', label: t('languages'), icon: 'fa-language' },

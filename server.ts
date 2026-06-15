@@ -9,6 +9,7 @@ const STUDENTS_FILE = path.join(process.cwd(), "students.json");
 const NOTIFS_FILE = path.join(process.cwd(), "notifications.json");
 const CHATS_FILE = path.join(process.cwd(), "chats.json");
 const VERSION_FILE = path.join(process.cwd(), "version.json");
+const EMAILS_FILE = path.join(process.cwd(), "emails.json");
 const SERVER_STARTUP_TIMESTAMP = Date.now().toString();
 
 const defaultVersion = {
@@ -98,6 +99,98 @@ function writeJSON(filePath: string, data: any) {
   }
 }
 
+// Send simulated automated email notification
+function sendSimulatedEmail(student: any, status: "APPROVED" | "REJECTED") {
+  const emails = readJSON(EMAILS_FILE, []);
+  
+  const subject = status === "APPROVED"
+    ? `Hambalyo! Codsigaaga HOGAAN %E2%9C%A8 | Congratulations! Your HOGAAN application is APPROVED.`
+    : `Codsigaaga HOGAAN: Nasiib-darro codsigaaga waa la diiday | Your HOGAAN Application: Declined Status.`;
+
+  const body = status === "APPROVED"
+    ? `Asc ${student.fullName},
+
+Waxaan farxad weyn kuugu ogeysiineynaa in codsigagii aad u soo dirtay nidaamka waxbarasho ee HOGAAN Student Management System si rasmi ah loo ansixiyey!
+
+Faahfaahinta Koorsadaada & Diiwaangelintaada:
+• Nooca diiwaangelinta: ${student.registrationType || 'N/A'}
+• Dalkaaga: ${student.country || 'Somalia'}
+• Lambarkaaga Talefanka: ${student.phone || 'N/A'}
+• Xilliga Diiwaangelinta: ${student.registrationDate || 'N/A'}
+
+Hadda waxaad u geli kartaa nidaamka si fudud adigoo isticmaalaya Number-kaaga (${student.phone}) ama Email-kaaga (${student.email}) si aad u bilowdo barashada koorsooyinka diyaar ah.
+
+Haddii aad qabto wax su'aalo dheeri ah ama aad u baahan tahay taageero, fadlan nagala soo xiriir email-kan ama ku xirmo qolka wada-hadalka tooska ah ee support-ka.
+
+Guul iyo horumar ayaan kuu rajaynaynaa!
+Mahadsanid,
+Maamulka Sare ee HOGAAN.
+
+--------------------------------------------------
+
+Dear ${student.fullName},
+
+We are thrilled to inform you that your application to HOGAAN Student Management System has been officially APPROVED!
+
+Your Application & Program Details:
+• Registration Type: ${student.registrationType || 'N/A'}
+• Country of Residence: ${student.country || 'Somalia'}
+• Registered Phone Contact: ${student.phone || 'N/A'}
+• Admission Date: ${student.registrationDate || 'N/A'}
+
+You can now log in under the "Student Login" port using either your email address (${student.email}) or registered phone number (${student.phone}) to access all available learning materials.
+
+If you have questions or require technical support, please feel free to reach out via support chat or reply to this simulated automated notification.
+
+Welcome aboard!
+Best regards,
+HOGAAN Administration Team.`
+    : `Asc ${student.fullName},
+
+Waxaan ka xunnahay inaan ku ogeysiino in codsigagii aad u soo dirtay nidaamka HOGAAN Student Management System aan la ansixin markaan.
+
+Sababta: Macluumaadka diiwaangelinta ma buuxin dhammaan shuruudihii dugsiga iyo koorsada la rabay, ama macluumaadka ayaa ahaa qabyo aan sax ahayn.
+
+Haddii aad rabto inaad saxdo xogtaada ama aad ku celiso ku celinta codsigaaga, fadlan nagala soo xiriir email-ka hogaan@hogaan.com ama la hadal mid ka mid ah caawiyayaashayada.
+
+Mahadsanid,
+Maamulka Sare ee HOGAAN.
+
+--------------------------------------------------
+
+Dear ${student.fullName},
+
+We regret to inform you that your application request has not been approved at this time.
+
+Reason: The admission criteria was not fully met, or some of the registry details provided were found to be incomplete.
+
+If you would like to clarify details, provide appropriate supporting information, or re-apply, please contact us at hogaan@hogaan.com or utilize the support chat.
+
+Best regards,
+HOGAAN Administration Team.`;
+
+  const newEmail = {
+    id: "mail-" + Math.random().toString(36).substr(2, 9),
+    studentId: student.id,
+    fullName: student.fullName,
+    email: student.email,
+    phone: student.phone,
+    subject: decodeURIComponent(subject),
+    body: body,
+    status: status,
+    sentAt: new Date().toLocaleDateString("so-SO") + " " + new Date().toLocaleTimeString("so-SO"),
+    viewed: false
+  };
+
+  emails.unshift(newEmail);
+  writeJSON(EMAILS_FILE, emails);
+  
+  // Also push a live notification/SSE broadcast event about simulated email dispatch so the client updates instantly
+  broadcast("simulated_email_dispatched", newEmail);
+  
+  return newEmail;
+}
+
 // SSE Clients keeper
 let sseClients: { id: number; res: any }[] = [];
 
@@ -129,6 +222,45 @@ async function startServer() {
   // Seed default version if it doesn't exist
   if (!fs.existsSync(VERSION_FILE)) {
     writeJSON(VERSION_FILE, defaultVersion);
+  }
+
+  // Seed default simulated emails if they don't exist
+  if (!fs.existsSync(EMAILS_FILE)) {
+    const students = readJSON(STUDENTS_FILE, []);
+    const initialEmails = [];
+    for (const student of students) {
+      if (student.status === "APPROVED" || student.status === "REJECTED" || student.status === "Approved" || student.status === "Rejected") {
+        const emailStatus = (student.status === "APPROVED" || student.status === "Approved") ? "APPROVED" : "REJECTED";
+        
+        const subject = emailStatus === "APPROVED"
+          ? `Hambalyo! Codsigaaga HOGAAN 🎉 | Congratulations! Your HOGAAN application is APPROVED.`
+          : `Codsigaaga HOGAAN: Nasiib-darro codsigaaga waa la diiday | Your HOGAAN Application Status Update.`;
+
+        initialEmails.push({
+          id: "mail-" + Math.random().toString(36).substr(2, 9),
+          studentId: student.id,
+          fullName: student.fullName,
+          email: student.email,
+          phone: student.phone,
+          subject: subject,
+          body: `Asc ${student.fullName},
+
+Waxaan farxad weyn kuugu ogeysiineynaa in codsigagii aad u soo dirtay nidaamka waxbarasho ee HOGAAN Student Management System si rasmi ah loo ansixiyey!
+
+• Nooca diiwaangelinta: ${student.registrationType || 'N/A'}
+• Dalkaaga: ${student.country || 'Somalia'}
+
+Hadda waxaad u geli kartaa nidaamka si fudud adigoo isticmaalaya Number-kaaga (${student.phone}) ama Email-kaaga (${student.email}) si aad u bilowdo barashada koorsooyinka diyaar ah.
+
+Guul iyo horumar!
+Maamulka HOGAAN.`,
+          status: emailStatus,
+          sentAt: student.registrationDate || new Date().toLocaleDateString("so-SO") + " 10:00:00",
+          viewed: true
+        });
+      }
+    }
+    writeJSON(EMAILS_FILE, initialEmails);
   }
 
   // API For Chats (Wada-hadalka)
@@ -232,6 +364,9 @@ async function startServer() {
 
     if (action === "approve") {
       student.status = "APPROVED";
+      // Send simulated email
+      sendSimulatedEmail(student, "APPROVED");
+
       // Add a notification
       const notifications = readJSON(NOTIFS_FILE, []);
       const newNotif = {
@@ -247,6 +382,9 @@ async function startServer() {
       broadcast("student_approved", { student, notification: newNotif });
     } else if (action === "reject") {
       student.status = "REJECTED";
+      // Send simulated email
+      sendSimulatedEmail(student, "REJECTED");
+
       broadcast("student_rejected", { student });
     }
 
@@ -325,6 +463,24 @@ async function startServer() {
     // Broadcast the update event to all active clients connected via SSE
     broadcast("site_updated", currentVer);
     res.json({ success: true, ...currentVer });
+  });
+
+  // API 11: Get all simulated emails (with optional filtering by email query parameter)
+  app.get("/api/emails", (req, res) => {
+    const emails = readJSON(EMAILS_FILE, []);
+    const qEmail = req.query.email as string;
+    if (qEmail) {
+      const filtered = emails.filter((e: any) => e.email.trim().toLowerCase() === qEmail.trim().toLowerCase());
+      return res.json(filtered);
+    }
+    res.json(emails);
+  });
+
+  // API 12: Clear emails log
+  app.post("/api/emails/clear", (req, res) => {
+    writeJSON(EMAILS_FILE, []);
+    broadcast("simulated_emails_cleared", {});
+    res.json({ success: true });
   });
 
   // Vite middleware for development or fallback static files for production

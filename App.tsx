@@ -16,6 +16,7 @@ import StudentChat from './components/StudentChat';
 import { useLanguage } from './LanguageContext';
 import Navbar from './components/Navbar';
 import StudentLogin from './components/StudentLogin';
+import { EmailsLog } from './components/EmailsLog';
 
 const App: React.FC = () => {
   const { language, t } = useLanguage();
@@ -494,6 +495,8 @@ const App: React.FC = () => {
             }}
           />
         );
+      case 'emails-log':
+        return <EmailsLog onBack={() => setView('dashboard')} />;
       case 'dashboard':
         return <Dashboard students={state.students} notifications={state.notifications} />;
       case 'register':
