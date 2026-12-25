@@ -1,4 +1,3 @@
-
 import React from 'react';
 import { StudentStatus, Student } from '../types';
 import { useLanguage } from '../LanguageContext';
@@ -10,7 +9,7 @@ interface SidebarProps {
 }
 
 const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => {
-  const { language, t } = useLanguage();
+  const { t } = useLanguage();
   const pendingCount = students.filter(s => s.status === StudentStatus.PENDING).length;
 
   const menuItems = [
@@ -19,10 +18,9 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => 
     { id: 'register', label: t('register'), icon: 'fa-user-plus' },
     { id: 'list', label: t('approved_students'), icon: 'fa-users' },
     { id: 'manage-courses', label: t('manage_courses'), icon: 'fa-layer-group' },
-    { id: 'emails-log', label: language === 'so' ? 'E-mailyada Diray' : 'Sent Emails', icon: 'fa-envelope-open-text' },
+    { id: 'emails-log', label: 'Sent Emails', icon: 'fa-envelope-open-text' },
     { id: 'ai-insights', label: t('ai_insights'), icon: 'fa-robot' },
-    { id: 'student-chat', label: language === 'so' ? 'Wada-hadalka (Chat)' : 'Student Chat', icon: 'fa-comments' },
-    { id: 'languages', label: t('languages'), icon: 'fa-language' },
+    { id: 'student-chat', label: 'Student Chat', icon: 'fa-comments' },
   ];
 
   return (
@@ -37,8 +35,8 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => 
             key={item.id}
             onClick={() => setView(item.id)}
             className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-all ${
-              currentView === item.id 
-                ? 'bg-[#B932B8] text-white shadow-lg shadow-purple-900/20' 
+              currentView === item.id
+                ? 'bg-[#B932B8] text-white shadow-lg shadow-purple-900/20'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-white'
             }`}
           >
@@ -53,15 +51,15 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => 
             )}
           </button>
         ))}
-        
+
         <div className="pt-4 mt-4 border-t border-slate-800">
           <button
             onClick={() => setView('landing')}
-            className="w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white hover:text-[#B932B8] transition-all"
-            title="Safar Home"
+            className="w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-[#B932B8] transition-all"
+            title="Back Home"
           >
             <i className="fas fa-arrow-left w-5"></i>
-            <span className="font-medium">{t('log_out')} (Dib u laabo)</span>
+            <span className="font-medium">{t('log_out')}</span>
           </button>
         </div>
       </nav>

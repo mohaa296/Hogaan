@@ -1,4 +1,3 @@
-
 import { Student } from "../types";
 
 export const getStudentInsights = async (students: Student[]): Promise<string> => {
@@ -10,16 +9,16 @@ export const getStudentInsights = async (students: Student[]): Promise<string> =
       },
       body: JSON.stringify({ students })
     });
-    
+
     if (!response.ok) {
       const errData = await response.json();
-      return errData.error || "Khalad ayaa dhacay intii lagu jiray falanqaynta xogta.";
+      return errData.error || "An error occurred while analyzing student data.";
     }
 
     const data = await response.json();
-    return data.insights || "Waan ka xunnahay, ma helin wax jawaab ah hadda.";
+    return data.insights || "Sorry, no analysis is available right now.";
   } catch (error) {
     console.error("Gemini API Client Error:", error);
-    return "Khalad ayaa dhacay intii lagu jiray falanqaynta xogta. Hubi in server-ku uu sax yahay.";
+    return "An error occurred while analyzing student data. Please check that the server is running.";
   }
 };

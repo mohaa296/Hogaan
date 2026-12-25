@@ -67,5 +67,5 @@ export interface AppState {
   courses: Course[];
   notifications: AppNotification[];
   messages?: ChatMessage[];
-  view: 'landing' | 'dashboard' | 'register' | 'list' | 'pending-list' | 'ai-insights' | 'public-register' | 'public-success' | 'courses' | 'student-login' | 'manage-courses' | 'languages' | 'student-chat' | 'public-chat' | 'emails-log';
+  view: 'landing' | 'dashboard' | 'register' | 'list' | 'pending-list' | 'ai-insights' | 'public-register' | 'public-success' | 'courses' | 'student-login' | 'manage-courses' | 'student-chat' | 'public-chat' | 'emails-log';
 }

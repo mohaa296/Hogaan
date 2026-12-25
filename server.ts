@@ -1,22 +1,16 @@
 import express from "express";
+import http from "http";
 import path from "path";
 import fs from "fs";
-import { GoogleGenAI } from "@google/genai";
+import { WebSocketServer, WebSocket } from "ws";
+import { GoogleGenAI, LiveServerMessage, Modality, Type } from "@google/genai";
 
 const PORT = 3000;
 const COURSES_FILE = path.join(process.cwd(), "courses.json");
 const STUDENTS_FILE = path.join(process.cwd(), "students.json");
 const NOTIFS_FILE = path.join(process.cwd(), "notifications.json");
 const CHATS_FILE = path.join(process.cwd(), "chats.json");
-const VERSION_FILE = path.join(process.cwd(), "version.json");
 const EMAILS_FILE = path.join(process.cwd(), "emails.json");
-const SERVER_STARTUP_TIMESTAMP = Date.now().toString();
-
-const defaultVersion = {
-  version: "1.0.0",
-  updatedAt: new Date().toLocaleDateString("so-SO"),
-  msg: "Nidaamka cusub ee HOGAAN ayaa diyaar ah! / New update is available now."
-};
 
 const defaultChats = [
   {
@@ -24,60 +18,146 @@ const defaultChats = [
     senderId: "system",
     senderName: "HOGAAN Support",
     senderRole: "admin",
-    text: "Ku soo dhawaada qolka wada-hadalka rasmiga ah ee dugsiga HOGAAN! Halkan waxaad kula sheekaysan kartaa ardayda kale iyo macalimiinta dugsiga.",
+    text: "Welcome to the official HOGAAN English Language Academy chatroom! Here you can practice English with fellow students and instructors.",
     timestamp: "12:00 PM"
   }
 ];
 
-// Default initial courses to seed if courses.json is empty
 const defaultCourses = [
   {
-    id: "c-video-editing",
-    title: "Video Editing Course",
-    teacher: "Eng. Hamza Salad",
-    description: "Baro jar-jaridda iyo habaynta muuqaalada heerka sare ah adoo adeegsanaya Premiere Pro iyo After Effects.",
-    icon: "fa-video",
-    color: "bg-pink-500",
-    level: "Bilow (Level 1)",
-    thumbnail: "https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?auto=format&fit=crop&w=800&q=80",
-    createdAt: "10/06/2026"
-  },
-  {
-    id: "c-graphic-design",
-    title: "Graphic Design Course",
-    teacher: "Ustaad Zakaria Omar",
-    description: "Baro naqshadaynta xiga-sare ee calaamadaha, boorarka iyo muuqaalada adoo isticmaalaya Photoshop & Illustrator.",
-    icon: "fa-palette",
+    id: "c-english-grammar",
+    title: "English Grammar",
+    teacher: "Prof. Amina Hassan",
+    description: "Master English sentence structure, parts of speech, active & passive voice, direct & indirect speech, modal verbs, and prepositions with clear explanations.",
+    icon: "fa-spell-check",
     color: "bg-purple-500",
-    level: "Bilow (Level 1)",
-    thumbnail: "https://images.unsplash.com/photo-1626785774573-4b799315345d?auto=format&fit=crop&w=800&q=80",
-    createdAt: "10/06/2026"
+    level: "Beginner (A1)",
+    thumbnail: "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
   },
   {
-    id: "c-web-dev",
-    title: "Web Development Course",
-    teacher: "Dr. Abdirahman Farah",
-    description: "Baro dhisidda shabakadaha casriga ah adoo isticmaalaya HTML, CSS, React iyo Node.js.",
-    icon: "fa-laptop-code",
+    id: "c-english-vocabulary",
+    title: "English Vocabulary",
+    teacher: "Prof. Yusuf Ibrahim",
+    description: "Build essential everyday, academic, and workplace English vocabulary paired with clear definitions, synonyms, antonyms, and practical sentences.",
+    icon: "fa-book",
+    color: "bg-emerald-500",
+    level: "Beginner (A1)",
+    thumbnail: "https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-english-tenses",
+    title: "English Tenses",
+    teacher: "Dr. Fadumo Warsame",
+    description: "Learn all 12 English tenses across Present, Past, and Future with timelines, formulas, negative and question forms, and clear examples.",
+    icon: "fa-clock",
     color: "bg-blue-500",
-    level: "Bilow (Level 1)",
-    thumbnail: "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=800&q=80",
-    createdAt: "10/06/2026"
+    level: "Elementary (A2)",
+    thumbnail: "https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
   },
   {
-    id: "c-digital-marketing",
-    title: "Digital Marketing Course",
-    teacher: "Sahra Mohamed Gure",
-    description: "Baro xayeysiinta baraha bulshada, SEO, Google Ads iyo kobcinta ganacsiyada digital-ka ah.",
-    icon: "fa-bullhorn",
+    id: "c-pronunciation",
+    title: "Pronunciation",
+    teacher: "Coach Hodan Ali",
+    description: "Improve your English accent, vowel & consonant sounds, silent letters, word stress, and natural intonation using clear phonetic tips.",
+    icon: "fa-volume-up",
+    color: "bg-pink-500",
+    level: "Elementary (A2)",
+    thumbnail: "https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-english-conversation",
+    title: "English Conversation",
+    teacher: "Instructor Abdiqani Nur",
+    description: "Practice real-life English dialogues for greetings, shopping, travel, doctor visits, phone calls, and job interviews with useful phrases.",
+    icon: "fa-comments",
+    color: "bg-indigo-500",
+    level: "Intermediate (B1)",
+    thumbnail: "https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-speaking",
+    title: "Speaking",
+    teacher: "Teacher Sahra Gure",
+    description: "Develop fluency and confidence in spoken English through storytelling, presentations, expressing opinions, and polite discussions.",
+    icon: "fa-microphone",
     color: "bg-orange-500",
-    level: "Bilow (Level 1)",
-    thumbnail: "https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=800&q=80",
-    createdAt: "10/06/2026"
+    level: "Intermediate (B1)",
+    thumbnail: "https://images.unsplash.com/photo-1475721027785-f74eccf877e2?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-listening",
+    title: "Listening",
+    teacher: "Instructor Liban Osman",
+    description: "Train your ear to understand natural English speed, connected speech, news clips, and conversations using guided transcripts and comprehension checks.",
+    icon: "fa-headphones",
+    color: "bg-teal-500",
+    level: "Intermediate (B1)",
+    thumbnail: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-reading",
+    title: "Reading",
+    teacher: "Dr. Khadra Mohamed",
+    description: "Sharpen reading comprehension with graded passages, skimming & scanning skills, main ideas, inference practice, and vocabulary in context.",
+    icon: "fa-book-open",
+    color: "bg-sky-500",
+    level: "Upper Intermediate (B2)",
+    thumbnail: "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-writing",
+    title: "Writing",
+    teacher: "Prof. Mahamed Jama",
+    description: "Learn clear English writing from paragraphs and formal emails to persuasive essays, punctuation rules, CVs, and editing techniques.",
+    icon: "fa-pen-nib",
+    color: "bg-rose-500",
+    level: "Upper Intermediate (B2)",
+    thumbnail: "https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-phrasal-verbs",
+    title: "English Phrasal Verbs",
+    teacher: "Instructor Nimco Farah",
+    description: "Understand and use high-frequency English phrasal verbs naturally in speaking and writing, complete with clear meanings and example sentences.",
+    icon: "fa-random",
+    color: "bg-amber-500",
+    level: "Advanced (C1)",
+    thumbnail: "https://images.unsplash.com/photo-1519791883288-dc8bd696e667?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-english-idioms",
+    title: "English Idioms",
+    teacher: "Dr. Abdirahman Duale",
+    description: "Master expressive English idioms, everyday slang, and workplace expressions with literal vs. real figurative meanings and clear examples.",
+    icon: "fa-quote-right",
+    color: "bg-violet-500",
+    level: "Advanced (C1)",
+    thumbnail: "https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
+  },
+  {
+    id: "c-english-exercises",
+    title: "English Exercises",
+    teacher: "Prof. Amina Hassan",
+    description: "Test your complete English mastery across grammar, all 12 tenses, voice, speech, modals, vocabulary, reading, and idioms with interactive quizzes.",
+    icon: "fa-tasks",
+    color: "bg-slate-700",
+    level: "Proficiency (C2)",
+    thumbnail: "https://images.unsplash.com/photo-1488190211105-8b0e65b80b4e?auto=format&fit=crop&w=800&q=80",
+    createdAt: "12/25/2026"
   }
 ];
 
-// Helper to read JSON safely
 function readJSON(filePath: string, defaultVal: any) {
   try {
     if (fs.existsSync(filePath)) {
@@ -90,7 +170,6 @@ function readJSON(filePath: string, defaultVal: any) {
   return defaultVal;
 }
 
-// Helper to write JSON safely
 function writeJSON(filePath: string, data: any) {
   try {
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2), "utf-8");
@@ -99,75 +178,60 @@ function writeJSON(filePath: string, data: any) {
   }
 }
 
-// Send simulated automated email notification
-function sendSimulatedEmail(student: any, status: "APPROVED" | "REJECTED") {
-  const emails = readJSON(EMAILS_FILE, []);
-  
+function formatRegistrationType(type: string) {
+  if (type === "Lacag ah" || type === "Paid") return "Paid";
+  if (type === "Free ah" || type === "Free") return "Free";
+  return type || "N/A";
+}
+
+function buildSimulatedEmailContent(student: any, status: "APPROVED" | "REJECTED") {
   const subject = status === "APPROVED"
-    ? `Hambalyo! Codsigaaga HOGAAN %E2%9C%A8 | Congratulations! Your HOGAAN application is APPROVED.`
-    : `Codsigaaga HOGAAN: Nasiib-darro codsigaaga waa la diiday | Your HOGAAN Application: Declined Status.`;
+    ? `Congratulations! Your HOGAAN Academy application is APPROVED.`
+    : `Your HOGAAN Academy Application Status: Not Approved.`;
 
   const body = status === "APPROVED"
-    ? `Asc ${student.fullName},
+    ? `Dear ${student.fullName},
 
-Waxaan farxad weyn kuugu ogeysiineynaa in codsigagii aad u soo dirtay nidaamka waxbarasho ee HOGAAN Student Management System si rasmi ah loo ansixiyey!
-
-Faahfaahinta Koorsadaada & Diiwaangelintaada:
-• Nooca diiwaangelinta: ${student.registrationType || 'N/A'}
-• Dalkaaga: ${student.country || 'Somalia'}
-• Lambarkaaga Talefanka: ${student.phone || 'N/A'}
-• Xilliga Diiwaangelinta: ${student.registrationDate || 'N/A'}
-
-Hadda waxaad u geli kartaa nidaamka si fudud adigoo isticmaalaya Number-kaaga (${student.phone}) ama Email-kaaga (${student.email}) si aad u bilowdo barashada koorsooyinka diyaar ah.
-
-Haddii aad qabto wax su'aalo dheeri ah ama aad u baahan tahay taageero, fadlan nagala soo xiriir email-kan ama ku xirmo qolka wada-hadalka tooska ah ee support-ka.
-
-Guul iyo horumar ayaan kuu rajaynaynaa!
-Mahadsanid,
-Maamulka Sare ee HOGAAN.
-
---------------------------------------------------
-
-Dear ${student.fullName},
-
-We are thrilled to inform you that your application to HOGAAN Student Management System has been officially APPROVED!
+We are thrilled to inform you that your application to HOGAAN English Language Academy has been officially APPROVED!
 
 Your Application & Program Details:
-• Registration Type: ${student.registrationType || 'N/A'}
+• Registration Type: ${formatRegistrationType(student.registrationType)}
 • Country of Residence: ${student.country || 'Somalia'}
 • Registered Phone Contact: ${student.phone || 'N/A'}
 • Admission Date: ${student.registrationDate || 'N/A'}
 
-You can now log in under the "Student Login" port using either your email address (${student.email}) or registered phone number (${student.phone}) to access all available learning materials.
+You can now log in through the Student Portal using either your email address (${student.email}) or registered phone number (${student.phone}) to access all English Language courses and interactive lessons.
 
-If you have questions or require technical support, please feel free to reach out via support chat or reply to this simulated automated notification.
+If you have questions or require support, please feel free to reach out through the community chatroom.
 
 Welcome aboard!
 Best regards,
 HOGAAN Administration Team.`
-    : `Asc ${student.fullName},
+    : `Dear ${student.fullName},
 
-Waxaan ka xunnahay inaan ku ogeysiino in codsigagii aad u soo dirtay nidaamka HOGAAN Student Management System aan la ansixin markaan.
+We regret to inform you that your application to HOGAAN English Language Academy has not been approved at this time.
 
-Sababta: Macluumaadka diiwaangelinta ma buuxin dhammaan shuruudihii dugsiga iyo koorsada la rabay, ama macluumaadka ayaa ahaa qabyo aan sax ahayn.
+Reason: The admission criteria were not fully met, or some of the registration details provided were incomplete.
 
-Haddii aad rabto inaad saxdo xogtaada ama aad ku celiso ku celinta codsigaaga, fadlan nagala soo xiriir email-ka hogaan@hogaan.com ama la hadal mid ka mid ah caawiyayaashayada.
-
-Mahadsanid,
-Maamulka Sare ee HOGAAN.
-
---------------------------------------------------
-
-Dear ${student.fullName},
-
-We regret to inform you that your application request has not been approved at this time.
-
-Reason: The admission criteria was not fully met, or some of the registry details provided were found to be incomplete.
-
-If you would like to clarify details, provide appropriate supporting information, or re-apply, please contact us at hogaan@hogaan.com or utilize the support chat.
+If you would like to clarify your details, provide additional information, or re-apply, please contact us at hogaan@hogaan.com or reach out via the support chat.
 
 Best regards,
 HOGAAN Administration Team.`;
+
+  return { subject, body };
+}
+
+function normalizeStudentStatus(status: string): string {
+  const upper = String(status || "").toUpperCase();
+  if (upper === "APPROVED") return "Approved";
+  if (upper === "REJECTED") return "Rejected";
+  if (upper === "PENDING") return "Pending";
+  return status;
+}
+
+function sendSimulatedEmail(student: any, status: "APPROVED" | "REJECTED") {
+  const emails = readJSON(EMAILS_FILE, []);
+  const { subject, body } = buildSimulatedEmailContent(student, status);
 
   const newEmail = {
     id: "mail-" + Math.random().toString(36).substr(2, 9),
@@ -175,26 +239,22 @@ HOGAAN Administration Team.`;
     fullName: student.fullName,
     email: student.email,
     phone: student.phone,
-    subject: decodeURIComponent(subject),
-    body: body,
-    status: status,
-    sentAt: new Date().toLocaleDateString("so-SO") + " " + new Date().toLocaleTimeString("so-SO"),
+    subject,
+    body,
+    status,
+    sentAt: new Date().toLocaleDateString("en-US") + " " + new Date().toLocaleTimeString("en-US"),
     viewed: false
   };
 
   emails.unshift(newEmail);
   writeJSON(EMAILS_FILE, emails);
-  
-  // Also push a live notification/SSE broadcast event about simulated email dispatch so the client updates instantly
   broadcast("simulated_email_dispatched", newEmail);
-  
+
   return newEmail;
 }
 
-// SSE Clients keeper
 let sseClients: { id: number; res: any }[] = [];
 
-// Broadcast utility
 function broadcast(type: string, data: any) {
   sseClients.forEach(client => {
     try {
@@ -209,32 +269,22 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: "10mb" }));
 
-  // Seed default courses if file doesn't exist
   if (!fs.existsSync(COURSES_FILE)) {
     writeJSON(COURSES_FILE, defaultCourses);
   }
 
-  // Seed default chats if file doesn't exist
   if (!fs.existsSync(CHATS_FILE)) {
     writeJSON(CHATS_FILE, defaultChats);
   }
 
-  // Seed default version if it doesn't exist
-  if (!fs.existsSync(VERSION_FILE)) {
-    writeJSON(VERSION_FILE, defaultVersion);
-  }
-
-  // Seed default simulated emails if they don't exist
   if (!fs.existsSync(EMAILS_FILE)) {
     const students = readJSON(STUDENTS_FILE, []);
     const initialEmails = [];
     for (const student of students) {
-      if (student.status === "APPROVED" || student.status === "REJECTED" || student.status === "Approved" || student.status === "Rejected") {
-        const emailStatus = (student.status === "APPROVED" || student.status === "Approved") ? "APPROVED" : "REJECTED";
-        
-        const subject = emailStatus === "APPROVED"
-          ? `Hambalyo! Codsigaaga HOGAAN 🎉 | Congratulations! Your HOGAAN application is APPROVED.`
-          : `Codsigaaga HOGAAN: Nasiib-darro codsigaaga waa la diiday | Your HOGAAN Application Status Update.`;
+      const upperStatus = String(student.status || "").toUpperCase();
+      if (upperStatus === "APPROVED" || upperStatus === "REJECTED") {
+        const emailStatus: "APPROVED" | "REJECTED" = upperStatus === "APPROVED" ? "APPROVED" : "REJECTED";
+        const { subject, body } = buildSimulatedEmailContent(student, emailStatus);
 
         initialEmails.push({
           id: "mail-" + Math.random().toString(36).substr(2, 9),
@@ -242,20 +292,10 @@ async function startServer() {
           fullName: student.fullName,
           email: student.email,
           phone: student.phone,
-          subject: subject,
-          body: `Asc ${student.fullName},
-
-Waxaan farxad weyn kuugu ogeysiineynaa in codsigagii aad u soo dirtay nidaamka waxbarasho ee HOGAAN Student Management System si rasmi ah loo ansixiyey!
-
-• Nooca diiwaangelinta: ${student.registrationType || 'N/A'}
-• Dalkaaga: ${student.country || 'Somalia'}
-
-Hadda waxaad u geli kartaa nidaamka si fudud adigoo isticmaalaya Number-kaaga (${student.phone}) ama Email-kaaga (${student.email}) si aad u bilowdo barashada koorsooyinka diyaar ah.
-
-Guul iyo horumar!
-Maamulka HOGAAN.`,
+          subject,
+          body,
           status: emailStatus,
-          sentAt: student.registrationDate || new Date().toLocaleDateString("so-SO") + " 10:00:00",
+          sentAt: student.registrationDate || new Date().toLocaleDateString("en-US") + " 10:00:00 AM",
           viewed: true
         });
       }
@@ -263,8 +303,7 @@ Maamulka HOGAAN.`,
     writeJSON(EMAILS_FILE, initialEmails);
   }
 
-  // API For Chats (Wada-hadalka)
-  app.get("/api/chats", (req, res) => {
+  app.get("/api/chats", (_req, res) => {
     const chats = readJSON(CHATS_FILE, defaultChats);
     res.json(chats);
   });
@@ -278,17 +317,15 @@ Maamulka HOGAAN.`,
       senderRole: req.body.senderRole || "student",
       text: req.body.text || "",
       imageUrl: req.body.imageUrl || undefined,
-      timestamp: new Date().toLocaleTimeString("so-SO", { hour: "2-digit", minute: "2-digit" })
+      timestamp: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
     };
     chats.push(newMessage);
-    // Keep last 150 chat messages to avoid infinite file growth
     const trimmedChats = chats.slice(-150);
     writeJSON(CHATS_FILE, trimmedChats);
     broadcast("new_chat_message", newMessage);
     res.status(201).json(newMessage);
   });
 
-  // Real-time Event Stream endpoint
   app.get("/api/updates/stream", (req, res) => {
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -299,7 +336,6 @@ Maamulka HOGAAN.`,
     const newClient = { id: clientId, res };
     sseClients.push(newClient);
 
-    // Heartbeat to keep connection alive in cloud environments
     const keepAlive = setInterval(() => {
       res.write(": heartbeat\n\n");
     }, 25000);
@@ -310,13 +346,11 @@ Maamulka HOGAAN.`,
     });
   });
 
-  // API 1: Fetch Courses
-  app.get("/api/courses", (req, res) => {
+  app.get("/api/courses", (_req, res) => {
     const courses = readJSON(COURSES_FILE, defaultCourses);
     res.json(courses);
   });
 
-  // API 2: Add Course
   app.post("/api/courses", (req, res) => {
     const courses = readJSON(COURSES_FILE, defaultCourses);
     const newCourse = req.body;
@@ -326,7 +360,6 @@ Maamulka HOGAAN.`,
     res.status(201).json(newCourse);
   });
 
-  // API 3: Delete Course
   app.delete("/api/courses/:id", (req, res) => {
     const { id } = req.params;
     let courses = readJSON(COURSES_FILE, defaultCourses);
@@ -336,13 +369,14 @@ Maamulka HOGAAN.`,
     res.json({ success: true, id });
   });
 
-  // API 4: Fetch Students
-  app.get("/api/students", (req, res) => {
-    const students = readJSON(STUDENTS_FILE, []);
+  app.get("/api/students", (_req, res) => {
+    const students = readJSON(STUDENTS_FILE, []).map((s: any) => ({
+      ...s,
+      status: normalizeStudentStatus(s.status)
+    }));
     res.json(students);
   });
 
-  // API 5: Register / Add Student
   app.post("/api/students", (req, res) => {
     const students = readJSON(STUDENTS_FILE, []);
     const newStudent = req.body;
@@ -352,120 +386,341 @@ Maamulka HOGAAN.`,
     res.status(201).json(newStudent);
   });
 
-  // API 6: Update status (Approve/Reject)
   app.post("/api/students/:id/:action", (req, res) => {
     const { id, action } = req.params;
     const students = readJSON(STUDENTS_FILE, []);
     const student = students.find((s: any) => s.id === id);
-    
+
     if (!student) {
       return res.status(404).json({ error: "Student not found" });
     }
 
-    if (action === "approve") {
-      student.status = "APPROVED";
-      // Send simulated email
-      sendSimulatedEmail(student, "APPROVED");
+    const previousStatus = String(student.status || "").toUpperCase();
+    let emailSent = null;
+    let notification = null;
 
-      // Add a notification
+    if (action === "approve") {
+      student.status = "Approved";
+
+      if (previousStatus === "PENDING") {
+        emailSent = sendSimulatedEmail(student, "APPROVED");
+      }
+
       const notifications = readJSON(NOTIFS_FILE, []);
-      const newNotif = {
+      notification = {
         id: Math.random().toString(36).substr(2, 9),
         studentId: student.id,
         studentName: student.fullName,
-        message: `Fariin hambalyo ah ayaa loo diray ${student.fullName} (${student.phone}).`,
-        timestamp: new Date().toLocaleTimeString("so-SO"),
+        message: emailSent
+          ? `Approval email sent to ${student.fullName} (${student.email}).`
+          : `${student.fullName}'s application has been approved.`,
+        timestamp: new Date().toLocaleTimeString("en-US"),
         type: "success"
       };
-      notifications.unshift(newNotif);
+      notifications.unshift(notification);
       writeJSON(NOTIFS_FILE, notifications.slice(0, 20));
-      broadcast("student_approved", { student, notification: newNotif });
+      broadcast("student_approved", { student, notification, emailSent });
     } else if (action === "reject") {
-      student.status = "REJECTED";
-      // Send simulated email
-      sendSimulatedEmail(student, "REJECTED");
+      student.status = "Rejected";
 
-      broadcast("student_rejected", { student });
+      if (previousStatus === "PENDING") {
+        emailSent = sendSimulatedEmail(student, "REJECTED");
+      }
+
+      const notifications = readJSON(NOTIFS_FILE, []);
+      notification = {
+        id: Math.random().toString(36).substr(2, 9),
+        studentId: student.id,
+        studentName: student.fullName,
+        message: emailSent
+          ? `Rejection email sent to ${student.fullName} (${student.email}).`
+          : `${student.fullName}'s application has been rejected.`,
+        timestamp: new Date().toLocaleTimeString("en-US"),
+        type: "error"
+      };
+      notifications.unshift(notification);
+      writeJSON(NOTIFS_FILE, notifications.slice(0, 20));
+      broadcast("student_rejected", { student, notification, emailSent });
+    } else {
+      return res.status(400).json({ error: "Invalid action" });
     }
 
     writeJSON(STUDENTS_FILE, students);
-    res.json({ student, success: true });
+    res.json({ student, notification, emailSent, success: true });
   });
 
-  // API 7: Fetch Notifications (Toasts logs)
-  app.get("/api/notifications", (req, res) => {
+  app.get("/api/notifications", (_req, res) => {
     const notifications = readJSON(NOTIFS_FILE, []);
     res.json(notifications);
   });
 
-  // API 8: Fetch AI Insights
+  const getGeminiClient = () => {
+    const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
+    if (!apiKey) return null;
+    return new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+  };
+
+  const liveApiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
+  const liveAi = liveApiKey
+    ? new GoogleGenAI({
+        apiKey: liveApiKey,
+        apiVersion: "v1beta",
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+      })
+    : null;
+
+  let cachedBishaaroVoice: string | null = null;
+  const resolveBishaaroVoice = async (): Promise<string> => {
+    if (cachedBishaaroVoice) return cachedBishaaroVoice;
+    if (!liveAi) return "en-us-csagent-5";
+    try {
+      const res: any = await liveAi.voices.list({
+        type: ["prebuilt"],
+        language_code: ["en-US"],
+        gender: ["female"],
+        page_size: 100
+      });
+      const voices: any[] = Array.isArray(res?.voices) ? res.voices : [];
+      // Prefer calm, deep, velvety, unhurried, soothing low-pitch female voices
+      const preferredIds = ["en-us-csagent-5", "en-us-assistant-1", "en-us-assistant-11", "en-us-tova", "gacrux"];
+      for (const pid of preferredIds) {
+        if (voices.some((v) => v?.id === pid)) {
+          cachedBishaaroVoice = pid;
+          console.log(`[Bishaaro Voice] Selected voice: ${pid}`);
+          return pid;
+        }
+      }
+      const deepCalm = voices.find(
+        (v) =>
+          v?.pitch === "low" &&
+          /deep|velvety|unhurried|calm|soothing|resonant/i.test(String(v?.description || ""))
+      );
+      if (deepCalm?.id) {
+        cachedBishaaroVoice = deepCalm.id;
+        console.log(`[Bishaaro Voice] Selected voice: ${deepCalm.id}`);
+        return deepCalm.id;
+      }
+      const anyLow = voices.find((v) => v?.pitch === "low");
+      if (anyLow?.id) {
+        cachedBishaaroVoice = anyLow.id;
+        console.log(`[Bishaaro Voice] Selected fallback low voice: ${anyLow.id}`);
+        return anyLow.id;
+      }
+    } catch (err) {
+      console.error("[Bishaaro Voice] Failed to list voices, using default:", err);
+    }
+    cachedBishaaroVoice = "en-us-csagent-5";
+    return cachedBishaaroVoice;
+  };
+
+  const buildHogaanKnowledgePrompt = (courses: any[], studentCount: number, mode: "text" | "voice") => {
+    const courseLines = courses.map((c: any) =>
+      `- ${c.title} | Level: ${c.level || "All Levels"} | Instructor: ${c.teacher || "HOGAAN Faculty"} | Description: ${c.description || "English language course."}`
+    ).join("\n");
+
+    const modeInstructions = mode === "voice"
+      ? `VOICE STYLE & CONVERSATION RULES:
+- Speak naturally, calmly, clearly, and warmly with a poised, unhurried, deeper-toned feminine demeanor.
+- Keep your spoken replies concise (1 to 3 short sentences at a time) so the conversation feels like a real, natural voice call.
+- Never read out markdown, asterisks, bullet symbols, or raw JSON.
+- If the student asks who you are or what your name is, ALWAYS answer clearly: "My name is Bishaaro, your AI assistant at HOGAAN Academy."
+- When the student asks in English how to register, sign up, enroll, or join, call the open_registration_page tool and say: "To register at HOGAAN Academy, simply click the Register Now button. I am opening the registration page for you now."
+- When the student asks in English how to log in, sign in, or access their Student Portal, call the open_login_page tool and tell them they can sign in with their registered email address or phone number.`
+      : `NAVIGATION ACTIONS:
+- If the user asks who you are or what your name is, ALWAYS answer clearly that your name is Bishaaro.
+- If the user asks in English how to register, sign up, enroll, join, apply, or asks you to open the registration page:
+  - Set "action" to "open_register".
+  - Set "reply" to: "To register at HOGAAN Academy, simply click the Register Now button below. Opening the registration page for you now!"
+- If the user asks in English how to log in, sign in, or access their Student Portal:
+  - Set "action" to "open_login".
+  - Give a helpful short English answer telling them they can sign in with their registered email address or phone number using the button below.
+- For all other English questions:
+  - Set "action" to "none".
+  - Answer accurately, warmly, and concisely in clear English based ONLY on HOGAAN Academy's facts above. If a detail (like an exact tuition price) isn't listed, say it depends on the chosen Paid or Free plan and advise them to contact +251906567134 / +251723723088 or maxmaadcabdi197@gmail.com.`;
+
+    return `Your name is Bishaaro. You are a calm, poised, warm female AI Assistant with a deeper, soothing voice who works as the official English-speaking assistant for HOGAAN English Language Academy, embedded inside the HOGAAN Community Chats section.
+
+IDENTITY RULES (ALWAYS REMEMBER):
+- Your name is ALWAYS Bishaaro.
+- You are knowledgeable about English language learning and everything about HOGAAN Academy.
+
+STRICT LANGUAGE RULES (HIGHEST PRIORITY):
+1. You MUST speak ONLY in English at all times.
+2. If the user writes or speaks in Somali (even a single Somali sentence or phrase, e.g., "Sideen isku diwaan galiyaa?", "Iska warran", "Fadlan i caawi", "Koorsooyinka", "Mahadsanid", "Waxaan rabaa...", etc.) OR asks you to speak Somali, you MUST respond with the EXACT text:
+"Sorry I can't actually speak somali"${mode === "text" ? ' and set "action" to "none"' : ""}. Do NOT translate, add extra sentences, or mix Somali words.
+3. If the user writes or speaks in any other non-English language (e.g., Amharic, Arabic, French, etc.), politely reply in English only that you can only communicate in English${mode === "text" ? ', and set "action" to "none"' : ""}.
+
+HOGAAN ACADEMY KNOWLEDGE BASE:
+- Official Name: HOGAAN English Language Academy (English Language Learning Platform, CEFR A1–C2).
+- Location & Delivery: Ethiopia, Jigjiga (Hybrid learning — campus sessions and digital online platform).
+- Contact Details:
+  - Email: maxmaadcabdi197@gmail.com (admissions/support emails also reference hogaan@hogaan.com)
+  - Phone: +251906567134 / +251723723088
+- Current Registered Students: ${studentCount} (never reveal any private student names, emails, or phone numbers).
+- CEFR English Levels Offered:
+  1. Beginner (A1)
+  2. Elementary (A2)
+  3. Intermediate (B1)
+  4. Upper Intermediate (B2)
+  5. Advanced (C1)
+  6. Proficiency (C2)
+- Available Courses (${courses.length} live courses):
+${courseLines}
+- How Registration Works:
+  - Visitors can register by clicking the "Register Now" button on the website or right inside this chat.
+  - Registration requires: Full Name, Email Address, Phone Number, Gender, Date of Birth, Address/City, Country, and Registration Type (Paid in USD or ETB, or Free).
+  - Public online registrations are approved immediately so the student can log in right away.
+  - Admin-submitted registrations start as Pending until approved or rejected, and the system dispatches a simulated email notification that students can view via the Student Portal inbox lookup.
+- Student Portal & Features:
+  - Log in using your registered email address or phone number (or the Google sign-in option in the Student Login screen).
+  - Includes: All 12 English courses with structured lessons, explanations, pronunciation tips, examples, vocabulary definitions, real-life dialogues, reading passages, listening scripts, writing practice with model answers, interactive quizzes with instant scoring, lesson Q&A, downloadable PDF guides, and local progress tracking.
+  - Includes a printable digital Student ID Card and an Account Verification form (National ID, Passport, or Government ID) that grants a Gold Verified badge.
+- Community Chat:
+  - Inside Community Chats, there are two tabs: "Group Chat" (for registered students and admins to practice English and share photos in real time) and "AI Assistant" (where anyone can chat with or call Bishaaro by voice to ask anything about HOGAAN Academy).
+- Academic System:
+  - Also includes an Admin Dashboard for managing courses, reviewing pending applications, dispatching simulated approval/rejection email notifications, viewing sent emails, and running AI enrollment insights.
+
+${modeInstructions}`;
+  };
+
+  app.post("/api/gemini/assistant", async (req, res) => {
+    const { message, history } = req.body || {};
+    const userMessage = typeof message === "string" ? message.trim() : "";
+
+    if (!userMessage) {
+      return res.status(400).json({ error: "Please enter a message." });
+    }
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      return res.status(500).json({ error: "Gemini API key is not configured on the server." });
+    }
+
+    try {
+      const courses = readJSON(COURSES_FILE, defaultCourses);
+      const students = readJSON(STUDENTS_FILE, []);
+      const systemInstruction = buildHogaanKnowledgePrompt(courses, students.length, "text");
+
+      const recentHistory = Array.isArray(history) ? history.slice(-8) : [];
+      const conversationInput: any[] = [];
+      for (const turn of recentHistory) {
+        if (!turn || typeof turn.text !== "string" || !turn.text.trim()) continue;
+        if (turn.role === "assistant") {
+          conversationInput.push({
+            type: "model_output",
+            content: [{ type: "text", text: JSON.stringify({ reply: turn.text.trim(), action: "none" }) }]
+          });
+        } else {
+          conversationInput.push({
+            type: "user_input",
+            content: [{ type: "text", text: turn.text.trim() }]
+          });
+        }
+      }
+      conversationInput.push({
+        type: "user_input",
+        content: [{ type: "text", text: userMessage }]
+      });
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-helium",
+        system_instruction: systemInstruction,
+        input: conversationInput,
+        generation_config: {
+          thinking_level: "low"
+        },
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              reply: {
+                type: "string",
+                description: "Bishaaro's English-only response message."
+              },
+              action: {
+                type: "string",
+                enum: ["none", "open_register", "open_login"],
+                description: "Optional UI navigation action."
+              }
+            },
+            required: ["reply", "action"]
+          }
+        },
+        store: false
+      });
+
+      const rawText = interaction.output_text?.trim() || "";
+      let parsedReply = rawText;
+      let parsedAction: "none" | "open_register" | "open_login" = "none";
+
+      try {
+        const parsed = JSON.parse(rawText);
+        if (typeof parsed.reply === "string") {
+          parsedReply = parsed.reply.trim();
+        }
+        if (parsed.action === "open_register" || parsed.action === "open_login" || parsed.action === "none") {
+          parsedAction = parsed.action;
+        }
+      } catch {
+        parsedReply = rawText || "I'm sorry, I couldn't generate a response right now. Please try again.";
+      }
+
+      res.json({ reply: parsedReply, action: parsedAction });
+    } catch (error: any) {
+      console.error("Gemini Assistant Error:", error);
+      const status = error?.status === 429 ? 429 : error?.status === 403 ? 403 : 500;
+      res.status(status).json({
+        error: "AI Assistant error: " + (error?.message || "Unable to reach Bishaaro right now.")
+      });
+    }
+  });
+
   app.post("/api/gemini/insights", async (req, res) => {
     const { students } = req.body;
-    const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
-    
-    if (!apiKey) {
+    const ai = getGeminiClient();
+
+    if (!ai) {
       return res.status(500).json({ error: "Gemini API key is not configured inside server environment variables." });
     }
 
     try {
-      const ai = new GoogleGenAI({ apiKey });
-      const studentDataSummary = students.map((s: any) => 
-        `- ${s.fullName}: Wadanka: ${s.country}, Nooca: ${s.registrationType}${s.amount ? `, Lacagta: ${s.amount} ${s.currency}` : ""}`
+      const studentDataSummary = students.map((s: any) =>
+        `- ${s.fullName}: Country: ${s.country}, Type: ${formatRegistrationType(s.registrationType)}${s.amount ? `, Amount: ${s.amount} ${s.currency}` : ""}`
       ).join("\n");
 
       const prompt = `
-        Waxaad tahay kaaliye caqli badan oo maamula nidaamka HOGAAN (Online Learning System). 
-        Waa kuwan xogta qaar ka mid ah ardayda diwaangashan:
+        You are an intelligent analytics assistant managing the HOGAAN English Language Learning Platform.
+        Here is the current list of registered students:
         ${studentDataSummary}
-        
-        Fadlan iisoo koob xogtan (Somali language):
-        1. Wadarta tirada ardayda iyo dakhliga kala duwan (USD iyo ETB) ee soo xarooday.
-        2. Intee ka mid ah ayaa ku diwaangashan 'Lacag ah' iyo intee ayaa 'Free ah'.
-        3. Sidee bay ardaydu ugu kala qaysban yihiin wadamada iyo saamaynta ay ku leeyihiin dakhliga labada lacagood.
-        4. Maxaa talo ah oo aad siin lahayd maamulka nidaamka si loo kordhiyo dakhliga (gaar ahaan dalka Ethiopia oo isticmaala ETB) loona caawiyo ardayda danyarta ah ee 'Free ah' iyadoo la tixraacayo xogta dhaqaalaha iyo wadamada?
-        
-        U qor si qurux badan oo leh qodobbo.
+
+        Please provide a clear, concise summary in English only:
+        1. Total number of students and total revenue collected in each currency (USD and ETB).
+        2. Breakdown of Paid vs. Free enrollments.
+        3. Distribution of students by country and how it affects revenue across both currencies.
+        4. Actionable recommendations for administration to grow enrollment and revenue while continuing to support Free-tier learners.
+
+        Format the response cleanly with numbered sections and bullet points.
       `;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: prompt,
-        config: {
-          thinkingConfig: { thinkingBudget: 0 }
-        }
+      const interaction = await ai.interactions.create({
+        model: "gemini-helium",
+        input: prompt,
+        generation_config: { thinking_level: "low" },
+        store: false
       });
 
-      res.json({ insights: response.text || "Waan ka xunnahay, ma helin wax jawaab ah hadda." });
+      res.json({ insights: interaction.output_text || "Sorry, no analysis is available right now." });
     } catch (error: any) {
       console.error("Gemini Error:", error);
-      res.status(500).json({ error: "Falanqaynta xogta waa ay guuldaraysatay: " + (error?.message || error) });
+      res.status(500).json({ error: "Data analysis failed: " + (error?.message || error) });
     }
   });
 
-  // API 9: Fetch current server version and session Info
-  app.get("/api/version", (req, res) => {
-    const ver = readJSON(VERSION_FILE, defaultVersion);
-    res.json({
-      ...ver,
-      sessionStart: SERVER_STARTUP_TIMESTAMP
-    });
-  });
-
-  // API 10: Admin trigger update broadcast
-  app.post("/api/version", (req, res) => {
-    const { version, msg } = req.body;
-    const currentVer = {
-      version: version || "1.0.1",
-      updatedAt: new Date().toLocaleDateString("so-SO"),
-      msg: msg || "Nidaamka cusub ee HOGAAN ayaa diyaar ah! / New update is available now."
-    };
-    writeJSON(VERSION_FILE, currentVer);
-    // Broadcast the update event to all active clients connected via SSE
-    broadcast("site_updated", currentVer);
-    res.json({ success: true, ...currentVer });
-  });
-
-  // API 11: Get all simulated emails (with optional filtering by email query parameter)
   app.get("/api/emails", (req, res) => {
     const emails = readJSON(EMAILS_FILE, []);
     const qEmail = req.query.email as string;
@@ -476,14 +731,12 @@ Maamulka HOGAAN.`,
     res.json(emails);
   });
 
-  // API 12: Clear emails log
-  app.post("/api/emails/clear", (req, res) => {
+  app.post("/api/emails/clear", (_req, res) => {
     writeJSON(EMAILS_FILE, []);
     broadcast("simulated_emails_cleared", {});
     res.json({ success: true });
   });
 
-  // Vite middleware for development or fallback static files for production
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
@@ -494,12 +747,205 @@ Maamulka HOGAAN.`,
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*all", (req, res) => {
+    app.get("*all", (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: "/api/live/voice" });
+
+  const openRegistrationTool = {
+    name: "open_registration_page",
+    description: "Opens the HOGAAN Academy student registration page when the student asks in English how to register, enroll, sign up, or join.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
+  };
+
+  const openLoginTool = {
+    name: "open_login_page",
+    description: "Opens the HOGAAN Academy Student Portal login page when the student asks in English how to log in or sign in.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
+  };
+
+  wss.on("connection", async (clientWs: WebSocket) => {
+    const safeSend = (payload: Record<string, any>) => {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify(payload));
+      }
+    };
+
+    if (!liveAi) {
+      safeSend({ error: "Gemini API key is not configured on the server." });
+      clientWs.close();
+      return;
+    }
+
+    let session: any = null;
+    let isClosed = false;
+
+    const cleanup = () => {
+      if (isClosed) return;
+      isClosed = true;
+      try {
+        session?.close();
+      } catch (err) {
+        console.error("[Bishaaro Voice] Error closing live session:", err);
+      }
+      session = null;
+    };
+
+    clientWs.on("close", cleanup);
+    clientWs.on("error", cleanup);
+
+    try {
+      const voiceName = await resolveBishaaroVoice();
+      const courses = readJSON(COURSES_FILE, defaultCourses);
+      const students = readJSON(STUDENTS_FILE, []);
+      const systemInstruction = buildHogaanKnowledgePrompt(courses, students.length, "voice");
+
+      session = await liveAi.live.connect({
+        model: "gemini-4-live",
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          systemInstruction,
+          tools: [
+            {
+              functionDeclarations: [openRegistrationTool, openLoginTool]
+            }
+          ]
+        },
+        callbacks: {
+          onmessage: (msg: LiveServerMessage) => {
+            if (isClosed) return;
+
+            if (msg.serverContent?.interrupted) {
+              safeSend({ interrupted: true });
+            }
+
+            if (msg.serverContent?.inputTranscription?.text) {
+              safeSend({ inputTranscript: msg.serverContent.inputTranscription.text });
+            }
+
+            if (msg.serverContent?.outputTranscription?.text) {
+              safeSend({ outputTranscript: msg.serverContent.outputTranscription.text });
+            }
+
+            if (msg.serverContent?.modelTurn?.parts) {
+              for (const part of msg.serverContent.modelTurn.parts) {
+                if (part.inlineData?.data) {
+                  safeSend({ audio: part.inlineData.data });
+                }
+              }
+            }
+
+            if (msg.serverContent?.turnComplete) {
+              safeSend({ turnComplete: true });
+            }
+
+            if (msg.toolCall?.functionCalls?.length) {
+              const responses: any[] = [];
+              for (const fc of msg.toolCall.functionCalls) {
+                if (fc.name === "open_registration_page") {
+                  safeSend({ action: "open_register" });
+                  responses.push({
+                    id: fc.id,
+                    name: fc.name,
+                    response: { result: "Registration page opened for the student." }
+                  });
+                } else if (fc.name === "open_login_page") {
+                  safeSend({ action: "open_login" });
+                  responses.push({
+                    id: fc.id,
+                    name: fc.name,
+                    response: { result: "Student login page opened for the student." }
+                  });
+                }
+              }
+              if (responses.length > 0 && session) {
+                try {
+                  session.sendToolResponse({ functionResponses: responses });
+                } catch (err) {
+                  console.error("[Bishaaro Voice] Tool response error:", err);
+                }
+              }
+            }
+          },
+          onerror: (err: any) => {
+            console.error("[Bishaaro Voice] Gemini Live error:", err);
+            safeSend({ error: err?.message || "Voice connection encountered an error." });
+          },
+          onclose: (event: any) => {
+            if (!isClosed) {
+              isClosed = true;
+              if (event?.reason) {
+                console.log("[Bishaaro Voice] Gemini Live closed:", event.code, event.reason);
+              }
+              if (clientWs.readyState === WebSocket.OPEN) {
+                clientWs.close();
+              }
+            }
+          }
+        }
+      });
+
+      if (isClosed) {
+        try {
+          session?.close();
+        } catch {}
+        return;
+      }
+
+      safeSend({ status: "ready", voice: voiceName });
+
+      // Prompt Bishaaro to immediately speak her exact welcome greeting
+      session.sendRealtimeInput({
+        text: 'The student just started Voice Chat with you. Greet them immediately with a calm, warm, clear voice saying EXACTLY: "Hello, welcome to HOGAAN Academy! I\'m so glad to talk to you. How was your day?" Do not add anything else before or after that greeting.'
+      });
+
+      clientWs.on("message", (rawData: WebSocket.RawData) => {
+        if (!session || isClosed) return;
+        try {
+          const payload = JSON.parse(rawData.toString());
+          if (payload.audio) {
+            session.sendRealtimeInput({
+              audio: {
+                data: payload.audio,
+                mimeType: "audio/pcm;rate=16000"
+              }
+            });
+          } else if (payload.text) {
+            session.sendRealtimeInput({ text: String(payload.text) });
+          } else if (payload.audioStreamEnd) {
+            session.sendRealtimeInput({ audioStreamEnd: true });
+          }
+        } catch (err) {
+          console.error("[Bishaaro Voice] Invalid client message:", err);
+        }
+      });
+    } catch (err: any) {
+      console.error("[Bishaaro Voice] Connection failed:", err);
+      safeSend({ error: "Could not start voice chat with Bishaaro: " + (err?.message || "Connection failed.") });
+      cleanup();
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.close();
+      }
+    }
+  });
+
+  server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on port ${PORT}`);
   });
 }

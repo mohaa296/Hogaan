@@ -1,7 +1,7 @@
 {
   "name": "HOGAAN",
-  "description": "Goobta wax barashooyinka kala duwan",
-  "requestFramePermissions": [],
+  "description": "English Language Learning Platform (A1-C2)",
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
