@@ -11,6 +11,7 @@ const STUDENTS_FILE = path.join(process.cwd(), "students.json");
 const NOTIFS_FILE = path.join(process.cwd(), "notifications.json");
 const CHATS_FILE = path.join(process.cwd(), "chats.json");
 const EMAILS_FILE = path.join(process.cwd(), "emails.json");
+const CERTIFICATES_FILE = path.join(process.cwd(), "certificates.json");
 
 const defaultChats = [
   {
@@ -735,6 +736,87 @@ ${modeInstructions}`;
     writeJSON(EMAILS_FILE, []);
     broadcast("simulated_emails_cleared", {});
     res.json({ success: true });
+  });
+
+  const defaultCertificates = [
+    {
+      id: "cert-065612",
+      code: "065612",
+      studentName: "Amina Ahmed Daauud",
+      courseTitle: "English Language",
+      level: "HA-2025-01482",
+      issueDate: "01/02/2025",
+      imageUrl: "/assets/aistudio/1798232596751_3d264eda.jpg"
+    }
+  ];
+
+  if (!fs.existsSync(CERTIFICATES_FILE)) {
+    writeJSON(CERTIFICATES_FILE, defaultCertificates);
+  }
+
+  app.get("/api/certificates", (_req, res) => {
+    const certificates = readJSON(CERTIFICATES_FILE, defaultCertificates);
+    res.json(Array.isArray(certificates) ? certificates : defaultCertificates);
+  });
+
+  app.get("/api/certificates/verify/:code", (req, res) => {
+    const code = String(req.params.code || "").trim();
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(404).json({ found: false, message: "The not found" });
+    }
+    const certificates = readJSON(CERTIFICATES_FILE, defaultCertificates);
+    const match = (Array.isArray(certificates) ? certificates : []).find(
+      (c: any) => String(c.code || "").trim() === code
+    );
+    if (!match) {
+      return res.status(404).json({ found: false, message: "The not found" });
+    }
+    res.json({ found: true, certificate: match });
+  });
+
+  app.post("/api/certificates", (req, res) => {
+    const { code, studentName, courseTitle, level, issueDate, imageUrl } = req.body || {};
+    const cleanCode = String(code || "").trim();
+    const cleanName = String(studentName || "").trim();
+    const cleanCourse = String(courseTitle || "").trim();
+
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return res.status(400).json({ error: "Certificate code must be exactly 6 digits." });
+    }
+    if (!cleanName || !cleanCourse) {
+      return res.status(400).json({ error: "Student name and course title are required." });
+    }
+
+    const certificates = readJSON(CERTIFICATES_FILE, []);
+    const list = Array.isArray(certificates) ? certificates : [];
+
+    if (list.some((c: any) => String(c.code || "").trim() === cleanCode)) {
+      return res.status(409).json({ error: `A certificate with code ${cleanCode} already exists.` });
+    }
+
+    const newCertificate = {
+      id: "cert-" + Math.random().toString(36).substr(2, 9),
+      code: cleanCode,
+      studentName: cleanName,
+      courseTitle: cleanCourse,
+      level: level ? String(level).trim() : "",
+      issueDate: issueDate ? String(issueDate).trim() : new Date().toLocaleDateString("en-US"),
+      imageUrl: imageUrl ? String(imageUrl) : undefined
+    };
+
+    list.unshift(newCertificate);
+    writeJSON(CERTIFICATES_FILE, list);
+    broadcast("certificate_added", newCertificate);
+    res.status(201).json(newCertificate);
+  });
+
+  app.delete("/api/certificates/:id", (req, res) => {
+    const { id } = req.params;
+    const certificates = readJSON(CERTIFICATES_FILE, []);
+    const updated = (Array.isArray(certificates) ? certificates : []).filter((c: any) => c.id !== id);
+    writeJSON(CERTIFICATES_FILE, updated);
+    broadcast("certificate_deleted", { id });
+    res.json({ success: true, id });
   });
 
   if (process.env.NODE_ENV !== "production") {

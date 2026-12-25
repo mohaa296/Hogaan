@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AppState, Student, StudentStatus, AppNotification, Course } from './types';
+import { AppState, Student, StudentStatus, AppNotification, Course, CertificateRecord } from './types';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import StudentForm from './components/StudentForm';
@@ -15,6 +15,8 @@ import { useLanguage } from './LanguageContext';
 import Navbar from './components/Navbar';
 import StudentLogin from './components/StudentLogin';
 import { EmailsLog } from './components/EmailsLog';
+import GetCertificate from './components/GetCertificate';
+import CertificateManager from './components/CertificateManager';
 
 const App: React.FC = () => {
   const { t } = useLanguage();
@@ -22,6 +24,7 @@ const App: React.FC = () => {
     students: [],
     courses: [],
     notifications: [],
+    certificates: [],
     view: 'landing'
   });
 
@@ -93,6 +96,16 @@ const App: React.FC = () => {
         }
       })
       .catch(err => console.error("Error loading notifications:", err));
+
+    fetch("/api/certificates")
+      .then(res => res.json())
+      .then(data => {
+        if (data && Array.isArray(data)) {
+          setState(prev => ({ ...prev, certificates: data }));
+          localStorage.setItem('hogaan_certificates', JSON.stringify(data));
+        }
+      })
+      .catch(err => console.error("Error loading certificates:", err));
   }, []);
 
   // Real-time server updates subscriber (Server-Sent Events)
@@ -127,6 +140,26 @@ const App: React.FC = () => {
             ...prev,
             courses: prev.courses.filter(c => c.id !== id)
           }));
+        }
+
+        if (payload.type === "certificate_added") {
+          const newCert: CertificateRecord = payload.data;
+          setState(prev => {
+            const existing = prev.certificates || [];
+            if (existing.some(c => c.id === newCert.id)) return prev;
+            const updated = [newCert, ...existing];
+            localStorage.setItem('hogaan_certificates', JSON.stringify(updated));
+            return { ...prev, certificates: updated };
+          });
+        }
+
+        if (payload.type === "certificate_deleted") {
+          const { id } = payload.data;
+          setState(prev => {
+            const updated = (prev.certificates || []).filter(c => c.id !== id);
+            localStorage.setItem('hogaan_certificates', JSON.stringify(updated));
+            return { ...prev, certificates: updated };
+          });
         }
 
         if (payload.type === "student_registered") {
@@ -438,6 +471,35 @@ const App: React.FC = () => {
         return <StudentList students={state.students} />;
       case 'manage-courses':
         return <CourseManager courses={state.courses} onAddCourse={addCourse} onDeleteCourse={deleteCourse} />;
+      case 'manage-certificates':
+        return (
+          <CertificateManager
+            certificates={state.certificates || []}
+            onAddCertificate={(newCert) => {
+              setState(prev => {
+                const existing = prev.certificates || [];
+                if (existing.some(c => c.id === newCert.id)) return prev;
+                const updated = [newCert, ...existing];
+                localStorage.setItem('hogaan_certificates', JSON.stringify(updated));
+                return { ...prev, certificates: updated };
+              });
+            }}
+            onDeleteCertificate={(id) => {
+              setState(prev => {
+                const updated = (prev.certificates || []).filter(c => c.id !== id);
+                localStorage.setItem('hogaan_certificates', JSON.stringify(updated));
+                return { ...prev, certificates: updated };
+              });
+            }}
+          />
+        );
+      case 'get-certificate':
+        return (
+          <GetCertificate
+            certificates={state.certificates || []}
+            onBack={() => setView('landing')}
+          />
+        );
       case 'ai-insights':
         return <AIInsights students={state.students} />;
       case 'student-chat':
@@ -475,7 +537,7 @@ const App: React.FC = () => {
     }
   };
 
-  const isAdminView = ['dashboard', 'register', 'list', 'ai-insights', 'pending-list', 'manage-courses', 'student-chat', 'emails-log'].includes(state.view);
+  const isAdminView = ['dashboard', 'register', 'list', 'ai-insights', 'pending-list', 'manage-courses', 'manage-certificates', 'student-chat', 'emails-log'].includes(state.view);
 
   if (!isAdminView) {
     return (
@@ -567,6 +629,9 @@ const App: React.FC = () => {
             </button>
             <button onClick={() => setView('manage-courses')} className={`p-2 rounded-lg shrink-0 ${state.view === 'manage-courses' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`}>
               <i className="fas fa-layer-group font-bold"></i>
+            </button>
+            <button onClick={() => setView('manage-certificates')} className={`p-2 rounded-lg shrink-0 ${state.view === 'manage-certificates' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`} title="Certificates">
+              <i className="fas fa-certificate font-bold"></i>
             </button>
             <button onClick={() => setView('list')} className={`p-2 rounded-lg shrink-0 ${state.view === 'list' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`}>
               <i className="fas fa-users font-bold"></i>

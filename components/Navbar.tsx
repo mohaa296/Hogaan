@@ -3,7 +3,7 @@ import { Student } from '../types';
 
 interface NavbarProps {
   currentView: string;
-  onSelectView: (view: 'landing' | 'public-register' | 'student-login' | 'dashboard' | 'courses' | 'student-chat' | 'public-chat') => void;
+  onSelectView: (view: 'landing' | 'public-register' | 'student-login' | 'dashboard' | 'courses' | 'student-chat' | 'public-chat' | 'get-certificate') => void;
   onScrollToSection?: (sectionId: string) => void;
   activeStudent?: Student | null;
   onLogout?: () => void;
@@ -111,6 +111,21 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, onSelectView, onScrollToSe
                     >
                       <i className="fas fa-user-lock text-[11px] text-amber-500 w-4"></i>
                       <span>Student Portal</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setPagesDropdownOpen(false);
+                        onSelectView('get-certificate');
+                      }}
+                      className={`w-full flex items-center space-x-3 px-4 py-2.5 text-xs font-bold transition-colors ${
+                        currentView === 'get-certificate'
+                          ? 'text-[#B932B8] bg-slate-800/40'
+                          : 'text-slate-200 hover:bg-slate-800/40 hover:text-[#B932B8]'
+                      }`}
+                    >
+                      <i className="fas fa-certificate text-[11px] text-[#B932B8] w-4"></i>
+                      <span>Get Certificate</span>
                     </button>
 
                     <button
@@ -227,6 +242,16 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, onSelectView, onScrollToSe
             >
               <i className="fas fa-envelope text-slate-400 w-5"></i>
               <span>Contact Us</span>
+            </button>
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onSelectView('get-certificate');
+              }}
+              className="w-full text-left py-3 px-4 rounded-xl text-sm font-bold text-slate-200 hover:bg-white/5 hover:text-[#B932B8] flex items-center space-x-3"
+            >
+              <i className="fas fa-certificate text-[#B932B8] w-5"></i>
+              <span>Get Certificate</span>
             </button>
             <button
               onClick={() => {

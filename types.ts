@@ -62,10 +62,21 @@ export interface ChatMessage {
   imageUrl?: string;
 }
 
+export interface CertificateRecord {
+  id: string;
+  code: string;
+  studentName: string;
+  courseTitle: string;
+  level?: string;
+  issueDate: string;
+  imageUrl?: string;
+}
+
 export interface AppState {
   students: Student[];
   courses: Course[];
   notifications: AppNotification[];
+  certificates?: CertificateRecord[];
   messages?: ChatMessage[];
-  view: 'landing' | 'dashboard' | 'register' | 'list' | 'pending-list' | 'ai-insights' | 'public-register' | 'public-success' | 'courses' | 'student-login' | 'manage-courses' | 'student-chat' | 'public-chat' | 'emails-log';
+  view: 'landing' | 'dashboard' | 'register' | 'list' | 'pending-list' | 'ai-insights' | 'public-register' | 'public-success' | 'courses' | 'student-login' | 'manage-courses' | 'student-chat' | 'public-chat' | 'emails-log' | 'get-certificate' | 'manage-certificates';
 }
