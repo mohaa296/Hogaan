@@ -9,7 +9,9 @@ interface EmailRecord {
   phone: string;
   subject: string;
   body: string;
-  status: 'APPROVED' | 'REJECTED';
+  status: 'APPROVED' | 'REJECTED' | 'NEW_REGISTRATION';
+  deliveryStatus?: 'SENT_TO_GMAIL' | 'PENDING_SMTP_CONFIG' | 'SEND_FAILED';
+  deliveryError?: string;
   sentAt: string;
 }
 
@@ -21,7 +23,7 @@ export const EmailsLog: React.FC<EmailsLogProps> = ({ onBack }) => {
   const { t } = useLanguage();
   const [emails, setEmails] = useState<EmailRecord[]>([]);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'REJECTED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'NEW_REGISTRATION' | 'APPROVED' | 'REJECTED'>('ALL');
   const [selectedEmail, setSelectedEmail] = useState<EmailRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
@@ -215,7 +217,7 @@ export const EmailsLog: React.FC<EmailsLogProps> = ({ onBack }) => {
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-50/70 border border-slate-200 rounded-xl text-[11px] font-bold">
+            <div className="grid grid-cols-4 gap-1 p-1 bg-slate-50/70 border border-slate-200 rounded-xl text-[10px] font-bold">
               <button
                 onClick={() => setStatusFilter('ALL')}
                 className={`py-2 px-1 rounded-lg transition-all cursor-pointer ${
@@ -225,6 +227,16 @@ export const EmailsLog: React.FC<EmailsLogProps> = ({ onBack }) => {
                 }`}
               >
                 All
+              </button>
+              <button
+                onClick={() => setStatusFilter('NEW_REGISTRATION')}
+                className={`py-2 px-1 rounded-lg transition-all cursor-pointer ${
+                  statusFilter === 'NEW_REGISTRATION'
+                    ? 'bg-[#3084FB] text-white shadow-xs'
+                    : 'text-slate-500 hover:text-[#3084FB]'
+                }`}
+              >
+                New
               </button>
               <button
                 onClick={() => setStatusFilter('APPROVED')}
@@ -289,9 +301,11 @@ export const EmailsLog: React.FC<EmailsLogProps> = ({ onBack }) => {
                     <span className={`px-1.5 py-0.5 rounded text-[9px] font-black tracking-wider shrink-0 uppercase ${
                       email.status === 'APPROVED'
                         ? 'bg-emerald-100 text-emerald-800'
+                        : email.status === 'NEW_REGISTRATION'
+                        ? 'bg-blue-100 text-blue-800'
                         : 'bg-rose-100 text-rose-800'
                     }`}>
-                      {email.status}
+                      {email.status === 'NEW_REGISTRATION' ? 'NEW STUDENT' : email.status}
                     </span>
                     <span className="text-slate-400 font-mono text-[9px] truncate">
                       {email.email}
@@ -358,13 +372,33 @@ export const EmailsLog: React.FC<EmailsLogProps> = ({ onBack }) => {
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 shrink-0 text-xs">
-                <span className="text-[11px] text-emerald-600 font-extrabold flex items-center space-x-1.5">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                {selectedEmail.deliveryStatus === 'SENT_TO_GMAIL' ? (
+                  <span className="text-[11px] text-emerald-600 font-extrabold flex items-center space-x-1.5">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <span>Sent directly to Gmail ({selectedEmail.email})</span>
                   </span>
-                  <span>Delivered and Saved Successfully</span>
-                </span>
+                ) : selectedEmail.deliveryStatus === 'PENDING_SMTP_CONFIG' ? (
+                  <span className="text-[11px] text-amber-600 font-extrabold flex items-center space-x-1.5">
+                    <i className="fas fa-exclamation-triangle"></i>
+                    <span>Saved in log — set SMTP_USER & SMTP_PASS in server env to deliver to Gmail</span>
+                  </span>
+                ) : selectedEmail.deliveryStatus === 'SEND_FAILED' ? (
+                  <span className="text-[11px] text-red-600 font-extrabold flex items-center space-x-1.5">
+                    <i className="fas fa-times-circle"></i>
+                    <span>SMTP failed: {selectedEmail.deliveryError || 'Check credentials'}</span>
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-emerald-600 font-extrabold flex items-center space-x-1.5">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                    </span>
+                    <span>Delivered and Saved Successfully</span>
+                  </span>
+                )}
 
                 <button
                   onClick={() => {

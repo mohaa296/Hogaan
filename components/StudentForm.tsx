@@ -50,6 +50,7 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [freeNotice, setFreeNotice] = useState(false);
 
   useEffect(() => {
     if (formData.country === 'Ethiopia') {
@@ -69,6 +70,9 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
     if (!formData.address.trim()) newErrors.address = 'Address is required';
     if (!formData.country) newErrors.country = 'Please select a country';
 
+    if (formData.registrationType === RegistrationType.FREE) {
+      newErrors.registrationType = 'Sorry the free courses are not available';
+    }
     if (formData.registrationType === RegistrationType.PAID && !formData.amount.trim()) {
       newErrors.amount = 'Please enter the payment amount';
     }
@@ -149,7 +153,8 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
               type="button"
               onClick={() => {
                 setFormData({ ...formData, registrationType: RegistrationType.PAID });
-                setErrors({ ...errors, amount: '' });
+                setFreeNotice(false);
+                setErrors({ ...errors, amount: '', registrationType: '' });
               }}
               className={`flex flex-col items-center justify-center p-6 rounded-2xl border-2 transition-all duration-300 ${
                 formData.registrationType === RegistrationType.PAID
@@ -163,21 +168,27 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
             <button
               type="button"
               onClick={() => {
-                setFormData({ ...formData, registrationType: RegistrationType.FREE });
-                const newErrs = { ...errors };
-                delete newErrs.amount;
-                setErrors(newErrs);
+                setFormData({ ...formData, registrationType: RegistrationType.PAID });
+                setFreeNotice(true);
               }}
-              className={`flex flex-col items-center justify-center p-6 rounded-2xl border-2 transition-all duration-300 ${
-                formData.registrationType === RegistrationType.FREE
-                  ? 'border-blue-500 bg-blue-50 text-blue-700 shadow-lg scale-[1.02]'
-                  : 'border-slate-100 bg-slate-50 text-slate-400 hover:border-slate-200'
-              }`}
+              className="flex flex-col items-center justify-center p-6 rounded-2xl border-2 border-slate-200 bg-slate-100 text-slate-400 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 transition-all duration-300 cursor-pointer relative"
             >
+              <i className="fas fa-lock text-xs absolute top-3 right-3 text-amber-500"></i>
               <i className="fas fa-gift text-3xl mb-2"></i>
               <span className="font-black uppercase tracking-wider text-xs">Free</span>
             </button>
           </div>
+          {freeNotice && (
+            <div
+              role="alert"
+              className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 flex items-center space-x-3 animate-in fade-in slide-in-from-top-2 duration-200"
+            >
+              <div className="w-9 h-9 rounded-xl bg-amber-200/70 text-amber-800 flex items-center justify-center shrink-0">
+                <i className="fas fa-info-circle"></i>
+              </div>
+              <p className="text-sm font-black">Sorry the free courses are not available</p>
+            </div>
+          )}
         </div>
 
         {formData.registrationType === RegistrationType.PAID && (

@@ -360,15 +360,25 @@ const StudentChat: React.FC<StudentChatProps> = ({
         })
       });
 
-      const data = await response.json();
+      const rawResponse = await response.text();
+      let data: any = null;
+      try {
+        data = rawResponse ? JSON.parse(rawResponse) : null;
+      } catch {
+        data = null;
+      }
 
-      if (!response.ok) {
+      if (!response.ok || !data) {
+        const fallbackMsg =
+          response.status === 504 || response.status === 502 || response.status === 503
+            ? 'Bishaaro is temporarily busy or the request timed out. Please try sending your message again.'
+            : 'Unable to reach Bishaaro right now. Please try again in a moment.';
         setAiMessages(prev => [
           ...prev,
           {
             id: 'e-' + Date.now(),
             role: 'error',
-            text: data?.error || 'Unable to reach the AI Assistant right now. Please try again.',
+            text: data?.error || fallbackMsg,
             timestamp: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
           }
         ]);

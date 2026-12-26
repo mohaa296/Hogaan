@@ -3,6 +3,7 @@ import http from "http";
 import path from "path";
 import fs from "fs";
 import { WebSocketServer, WebSocket } from "ws";
+import nodemailer from "nodemailer";
 import { GoogleGenAI, LiveServerMessage, Modality, Type } from "@google/genai";
 
 const PORT = 3000;
@@ -12,6 +13,7 @@ const NOTIFS_FILE = path.join(process.cwd(), "notifications.json");
 const CHATS_FILE = path.join(process.cwd(), "chats.json");
 const EMAILS_FILE = path.join(process.cwd(), "emails.json");
 const CERTIFICATES_FILE = path.join(process.cwd(), "certificates.json");
+const ADMIN_NOTIFY_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || "Maxmaadcabdi197@gmail.com";
 
 const defaultChats = [
   {
@@ -254,6 +256,100 @@ function sendSimulatedEmail(student: any, status: "APPROVED" | "REJECTED") {
   return newEmail;
 }
 
+function formatGenderLabel(gender: string) {
+  if (gender === "Lab" || gender === "Male") return "Male";
+  if (gender === "Dhadig" || gender === "Female") return "Female";
+  return gender || "N/A";
+}
+
+async function notifyAdminNewRegistration(student: any) {
+  const subject = `New HOGAAN Student Registration: ${student.fullName || "Unknown Student"}`;
+  const paymentLine =
+    student.registrationType === "Lacag ah" || student.registrationType === "Paid"
+      ? `${student.amount || "0"} ${student.currency || "USD"}`
+      : "Free";
+
+  const body = `Hello Admin,
+
+A new student has registered on HOGAAN English Language Academy!
+
+Student Details:
+• Full Name: ${student.fullName || "N/A"}
+• Email Address: ${student.email || "N/A"}
+• Phone Number: ${student.phone || "N/A"}
+• Gender: ${formatGenderLabel(student.gender)}
+• Date of Birth: ${student.birthDate || "N/A"}
+• Country: ${student.country || "N/A"}
+• Address: ${student.address || "N/A"}
+• Registration Type: ${formatRegistrationType(student.registrationType)}
+• Payment: ${paymentLine}
+• Registration Date: ${student.registrationDate || new Date().toLocaleDateString("en-US")}
+• Status: ${normalizeStudentStatus(student.status)}
+
+Recipient Admin Gmail: ${ADMIN_NOTIFY_EMAIL}`;
+
+  let deliveryStatus: "SENT_TO_GMAIL" | "PENDING_SMTP_CONFIG" | "SEND_FAILED" = "PENDING_SMTP_CONFIG";
+  let deliveryError: string | undefined;
+
+  const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER;
+  const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD;
+
+  if (smtpUser && smtpPass) {
+    try {
+      const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
+      const smtpPort = Number(process.env.SMTP_PORT || 465);
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: {
+          user: smtpUser,
+          pass: smtpPass
+        }
+      });
+
+      await transporter.sendMail({
+        from: `"HOGAAN Academy" <${smtpUser}>`,
+        to: ADMIN_NOTIFY_EMAIL,
+        replyTo: student.email || undefined,
+        subject,
+        text: body
+      });
+
+      deliveryStatus = "SENT_TO_GMAIL";
+      console.log(`[Admin Mailer] Sent new student alert for ${student.fullName} to ${ADMIN_NOTIFY_EMAIL}`);
+    } catch (err: any) {
+      deliveryStatus = "SEND_FAILED";
+      deliveryError = err?.message || "Failed to deliver email via SMTP.";
+      console.error("[Admin Mailer] SMTP send failed:", err);
+    }
+  } else {
+    console.warn(`[Admin Mailer] SMTP credentials not configured; saved registration email for ${student.fullName} targeting ${ADMIN_NOTIFY_EMAIL} in emails.json.`);
+  }
+
+  const emails = readJSON(EMAILS_FILE, []);
+  const newEmail = {
+    id: "mail-" + Math.random().toString(36).substr(2, 9),
+    studentId: student.id,
+    fullName: `Admin (${ADMIN_NOTIFY_EMAIL})`,
+    email: ADMIN_NOTIFY_EMAIL,
+    phone: student.phone || "",
+    subject,
+    body,
+    status: "NEW_REGISTRATION",
+    deliveryStatus,
+    deliveryError,
+    sentAt: new Date().toLocaleDateString("en-US") + " " + new Date().toLocaleTimeString("en-US"),
+    viewed: false
+  };
+
+  emails.unshift(newEmail);
+  writeJSON(EMAILS_FILE, emails);
+  broadcast("simulated_email_dispatched", newEmail);
+
+  return newEmail;
+}
+
 let sseClients: { id: number; res: any }[] = [];
 
 function broadcast(type: string, data: any) {
@@ -378,13 +474,21 @@ async function startServer() {
     res.json(students);
   });
 
-  app.post("/api/students", (req, res) => {
+  app.post("/api/students", async (req, res) => {
     const students = readJSON(STUDENTS_FILE, []);
     const newStudent = req.body;
     students.push(newStudent);
     writeJSON(STUDENTS_FILE, students);
     broadcast("student_registered", newStudent);
-    res.status(201).json(newStudent);
+
+    let adminEmail = null;
+    try {
+      adminEmail = await notifyAdminNewRegistration(newStudent);
+    } catch (err) {
+      console.error("Failed to process admin registration notification:", err);
+    }
+
+    res.status(201).json({ ...newStudent, adminEmailStatus: adminEmail?.deliveryStatus || "PENDING_SMTP_CONFIG" });
   });
 
   app.post("/api/students/:id/:action", (req, res) => {
@@ -572,7 +676,7 @@ HOGAAN ACADEMY KNOWLEDGE BASE:
 ${courseLines}
 - How Registration Works:
   - Visitors can register by clicking the "Register Now" button on the website or right inside this chat.
-  - Registration requires: Full Name, Email Address, Phone Number, Gender, Date of Birth, Address/City, Country, and Registration Type (Paid in USD or ETB, or Free).
+  - Registration requires: Full Name, Email Address, Phone Number, Gender, Date of Birth, Address/City, Country, and Registration Type (Paid in USD or ETB — note that Free courses are currently unavailable; if asked about free courses, say "Sorry the free courses are not available").
   - Public online registrations are approved immediately so the student can log in right away.
   - Admin-submitted registrations start as Pending until approved or rejected, and the system dispatches a simulated email notification that students can view via the Student Portal inbox lookup.
 - Student Portal & Features:
@@ -626,13 +730,10 @@ ${modeInstructions}`;
         content: [{ type: "text", text: userMessage }]
       });
 
-      const interaction = await ai.interactions.create({
-        model: "gemini-helium",
+      const interactionPromise = ai.interactions.create({
+        model: "gemini-3.5-flash-lite",
         system_instruction: systemInstruction,
         input: conversationInput,
-        generation_config: {
-          thinking_level: "low"
-        },
         response_format: {
           type: "text",
           mime_type: "application/json",
@@ -655,6 +756,20 @@ ${modeInstructions}`;
         store: false
       });
 
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const interaction = await Promise.race([
+        interactionPromise,
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            const err: any = new Error("Bishaaro took too long to respond. Please try again.");
+            err.status = 504;
+            reject(err);
+          }, 25000);
+        })
+      ]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
+      });
+
       const rawText = interaction.output_text?.trim() || "";
       let parsedReply = rawText;
       let parsedAction: "none" | "open_register" | "open_login" = "none";
@@ -674,7 +789,7 @@ ${modeInstructions}`;
       res.json({ reply: parsedReply, action: parsedAction });
     } catch (error: any) {
       console.error("Gemini Assistant Error:", error);
-      const status = error?.status === 429 ? 429 : error?.status === 403 ? 403 : 500;
+      const status = error?.status === 504 ? 504 : error?.status === 429 ? 429 : error?.status === 403 ? 403 : 500;
       res.status(status).json({
         error: "AI Assistant error: " + (error?.message || "Unable to reach Bishaaro right now.")
       });
@@ -709,9 +824,8 @@ ${modeInstructions}`;
       `;
 
       const interaction = await ai.interactions.create({
-        model: "gemini-helium",
+        model: "gemini-3.5-flash-lite",
         input: prompt,
-        generation_config: { thinking_level: "low" },
         store: false
       });
 

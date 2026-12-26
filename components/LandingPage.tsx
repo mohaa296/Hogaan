@@ -1,9 +1,16 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../LanguageContext';
-import heroHandshakeImg from '../src/assets/images/corporate_handshake_team_1781102049797.png';
 import { Course } from '../types';
 import { motion } from 'motion/react';
 import { ENGLISH_CATEGORIES, getEnglishCourseArticle } from '../data/englishCurriculum';
+
+const HERO_SLIDES = [
+  '/assets/hero/slide_1.jpg',
+  '/assets/hero/slide_2.jpg',
+  '/assets/hero/slide_3.jpg',
+  '/assets/hero/slide_4.jpg',
+  '/assets/hero/slide_5.jpg'
+];
 
 const slideUpVariant = {
   hidden: { opacity: 0, y: 35 },
@@ -38,6 +45,18 @@ const LandingPage: React.FC<LandingPageProps> = ({ onSelectView, courses }) => {
   const [contactForm, setContactForm] = useState({ name: '', email: '', message: '' });
   const [formSubmitted, setFormSubmitted] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+
+  React.useEffect(() => {
+    HERO_SLIDES.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, []);
 
   React.useEffect(() => {
     if (courses.length > 0 && !selectedCourse) {
@@ -115,12 +134,18 @@ const LandingPage: React.FC<LandingPageProps> = ({ onSelectView, courses }) => {
       {/* SECTION 1: HERO CONTAINER */}
       <section id="hero" className="relative min-h-[90vh] flex flex-col justify-center px-4 md:px-8 py-12 md:py-20 overflow-hidden bg-[#10223d] text-white">
         
-        {/* Full-width and Full-height background image */}
+        {/* Full-width and Full-height cross-fading background slideshow */}
         <div className="absolute inset-0 z-0 overflow-hidden">
-          <div 
-            className="absolute inset-0 bg-cover bg-[position:85%_center] lg:bg-[position:right_20%_center] bg-no-repeat opacity-100 scale-100 transition-all duration-700"
-            style={{ backgroundImage: `url(${heroHandshakeImg})` }}
-          />
+          {HERO_SLIDES.map((slideUrl, idx) => (
+            <div
+              key={slideUrl}
+              aria-hidden="true"
+              className={`absolute inset-0 bg-cover bg-center lg:bg-[position:right_20%_center] bg-no-repeat transition-opacity duration-[1500ms] ease-in-out ${
+                idx === activeSlide ? 'opacity-100' : 'opacity-0'
+              }`}
+              style={{ backgroundImage: `url(${slideUrl})` }}
+            />
+          ))}
           <div className="absolute inset-0 bg-gradient-to-r from-[#10223d] via-[#10223d]/90 via-[#10223d]/65 to-transparent"></div>
           <div className="absolute inset-0 bg-gradient-to-t from-[#10223d]/80 via-transparent to-transparent"></div>
           
