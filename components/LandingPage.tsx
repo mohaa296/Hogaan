@@ -3,6 +3,7 @@ import { useLanguage } from '../LanguageContext';
 import { Course } from '../types';
 import { motion } from 'motion/react';
 import { ENGLISH_CATEGORIES, getEnglishCourseArticle } from '../data/englishCurriculum';
+import contactWomanPhoneImg from '../src/assets/images/contact_woman_phone_1798287018579.jpg';
 
 const HERO_SLIDES = [
   '/assets/hero/slide_1.jpg',
@@ -747,6 +748,16 @@ const LandingPage: React.FC<LandingPageProps> = ({ onSelectView, courses }) => {
 
       {/* SECTION 5: CONTACT HOGAAN OFFICE */}
       <section id="contact" className="py-12 bg-slate-900 text-white rounded-[40px] px-6 md:px-12 max-w-7xl mx-auto relative overflow-hidden">
+        {/* Subtle woman-on-phone background matching the card's rounded shape */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-cover bg-[position:70%_20%] bg-no-repeat opacity-25 pointer-events-none"
+          style={{ backgroundImage: `url(${contactWomanPhoneImg})` }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-r from-slate-900/95 via-slate-900/75 to-slate-900/60 pointer-events-none"
+        />
         <div className="absolute top-0 right-0 w-96 h-96 bg-[#B932B8]/10 rounded-full blur-3xl -mr-20 -mt-20"></div>
         <div className="absolute bottom-0 left-0 w-96 h-96 bg-[#3084FB]/10 rounded-full blur-3xl -ml-20 -mb-20"></div>
 
