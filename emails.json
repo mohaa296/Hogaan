@@ -1,1 +1,30 @@
-[]
+[
+  {
+    "id": "mail-6coetqddq",
+    "studentId": "smoke-chat-stu",
+    "fullName": "Admin (Maxmaadcabdi197@gmail.com)",
+    "email": "Maxmaadcabdi197@gmail.com",
+    "phone": "1",
+    "subject": "New HOGAAN Student Registration: Test Stu",
+    "body": "Hello Admin,\n\nA new student has registered on HOGAAN English Language Academy!\n\nStudent Details:\n• Full Name: Test Stu\n• Email Address: t@e.com\n• Phone Number: 1\n• Gender: N/A\n• Date of Birth: N/A\n• Country: N/A\n• Address: N/A\n• Registration Type: N/A\n• Payment: Free\n• Payment Method: N/A\n• Payment Reference / TX ID: N/A\n• Payment Receipt Attached: No\n• Registration Date: 12/26/2026\n• Status: Pending\n\nRecipient Admin Gmail: Maxmaadcabdi197@gmail.com",
+    "status": "NEW_REGISTRATION",
+    "deliveryStatus": "SEND_FAILED",
+    "deliveryError": "Invalid sender \"HOGAAN Academy Maame1\"",
+    "sentAt": "12/26/2026 10:12:45 PM",
+    "viewed": false
+  },
+  {
+    "id": "mail-7pwc0ckpu",
+    "studentId": "smoke-test-student-1",
+    "fullName": "Admin (Maxmaadcabdi197@gmail.com)",
+    "email": "Maxmaadcabdi197@gmail.com",
+    "phone": "0610000000",
+    "subject": "New HOGAAN Student Registration: Unknown Student",
+    "body": "Hello Admin,\n\nA new student has registered on HOGAAN English Language Academy!\n\nStudent Details:\n• Full Name: N/A\n• Email Address: smoketest@example.com\n• Phone Number: 0610000000\n• Gender: N/A\n• Date of Birth: N/A\n• Country: N/A\n• Address: N/A\n• Registration Type: N/A\n• Payment: Free\n• Payment Method: N/A\n• Payment Reference / TX ID: N/A\n• Payment Receipt Attached: No\n• Registration Date: 12/26/2026\n• Status: Pending\n\nRecipient Admin Gmail: Maxmaadcabdi197@gmail.com",
+    "status": "NEW_REGISTRATION",
+    "deliveryStatus": "SEND_FAILED",
+    "deliveryError": "Invalid sender \"HOGAAN Academy Maame1\"",
+    "sentAt": "12/26/2026 10:12:38 PM",
+    "viewed": false
+  }
+]

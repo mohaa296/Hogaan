@@ -3,6 +3,7 @@ import { CertificateRecord } from '../types';
 
 interface CertificateManagerProps {
   certificates: CertificateRecord[];
+  adminToken?: string;
   onAddCertificate: (cert: CertificateRecord) => void;
   onDeleteCertificate: (id: string) => void;
 }
@@ -18,6 +19,7 @@ const LEVELS = [
 
 const CertificateManager: React.FC<CertificateManagerProps> = ({
   certificates,
+  adminToken = '',
   onAddCertificate,
   onDeleteCertificate
 }) => {
@@ -83,7 +85,10 @@ const CertificateManager: React.FC<CertificateManagerProps> = ({
     try {
       const response = await fetch('/api/certificates', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(adminToken ? { Authorization: `Bearer ${adminToken}` } : {})
+        },
         body: JSON.stringify({
           code: cleanCode,
           studentName: cleanName,
@@ -117,7 +122,11 @@ const CertificateManager: React.FC<CertificateManagerProps> = ({
   const handleDelete = async (cert: CertificateRecord) => {
     if (!window.confirm(`Delete certificate #${cert.code} for ${cert.studentName}?`)) return;
     try {
-      await fetch(`/api/certificates/${cert.id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/certificates/${cert.id}`, {
+        method: 'DELETE',
+        headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : undefined
+      });
+      if (!res.ok) return;
       onDeleteCertificate(cert.id);
     } catch {
       setFormError('Could not delete certificate right now.');

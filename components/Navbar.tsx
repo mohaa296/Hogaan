@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Student } from '../types';
+import PWAInstallButton from './PWAInstallButton';
 
 interface NavbarProps {
   currentView: string;
-  onSelectView: (view: 'landing' | 'public-register' | 'student-login' | 'dashboard' | 'courses' | 'student-chat' | 'public-chat' | 'get-certificate') => void;
+  onSelectView: (view: 'landing' | 'public-register' | 'student-login' | 'admin-login' | 'dashboard' | 'courses' | 'student-chat' | 'public-chat' | 'get-certificate') => void;
   onScrollToSection?: (sectionId: string) => void;
   activeStudent?: Student | null;
   onLogout?: () => void;
@@ -131,7 +132,7 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, onSelectView, onScrollToSe
                     <button
                       onClick={() => {
                         setPagesDropdownOpen(false);
-                        onSelectView('dashboard');
+                        onSelectView('admin-login');
                       }}
                       className="w-full flex items-center space-x-3 px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-800/40 hover:text-[#B932B8] transition-colors"
                     >
@@ -160,7 +161,8 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, onSelectView, onScrollToSe
               </button>
             </nav>
 
-            <div className="hidden md:flex items-center space-x-4">
+            <div className="hidden md:flex items-center space-x-3">
+              <PWAInstallButton variant="desktop" />
               {activeStudent ? (
                 <>
                   <button
@@ -317,6 +319,9 @@ const Navbar: React.FC<NavbarProps> = ({ currentView, onSelectView, onScrollToSe
                   </button>
                 </>
               )}
+            </div>
+            <div className="px-2">
+              <PWAInstallButton variant="mobile" onAfterClick={() => setMobileMenuOpen(false)} />
             </div>
           </div>
         </div>

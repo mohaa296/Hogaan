@@ -73,10 +73,8 @@ const StudentLogin: React.FC<StudentLoginProps> = ({
     setIsLoading(true);
 
     setTimeout(() => {
-      if (
-        (identifier.trim().toLowerCase() === 'admin' || identifier.trim().toLowerCase() === 'admin@hogaan.com') &&
-        password.trim() === 'admin'
-      ) {
+      const normalizedId = identifier.trim().toLowerCase();
+      if (normalizedId === 'admin' || normalizedId === 'admin@hogaan.com' || normalizedId === 'maxmaadcabdi197@gmail.com') {
         setIsLoading(false);
         onAdminLoginSuccess();
         return;
@@ -84,13 +82,30 @@ const StudentLogin: React.FC<StudentLoginProps> = ({
 
       const student = students.find(
         (s) =>
-          s.email.toLowerCase() === identifier.trim().toLowerCase() ||
+          s.email.toLowerCase() === normalizedId ||
           s.phone === identifier.trim() ||
-          s.fullName.toLowerCase() === identifier.trim().toLowerCase()
+          s.fullName.toLowerCase() === normalizedId
       );
 
       if (!student) {
         setError('We could not find this student account. Please make sure the email or phone is correct or register first.');
+        setIsLoading(false);
+        return;
+      }
+
+      if (student.status === StudentStatus.BLOCKED) {
+        setError('Your account has been blocked by the HOGAAN Academy administrator.');
+        fetch('/api/activity/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: 'LOGIN_BLOCKED',
+            studentId: student.id,
+            studentName: student.fullName,
+            studentEmail: student.email,
+            details: 'Blocked student attempted to sign in.'
+          })
+        }).catch(() => {});
         setIsLoading(false);
         return;
       }
@@ -101,11 +116,29 @@ const StudentLogin: React.FC<StudentLoginProps> = ({
         return;
       }
 
+      if (student.status === StudentStatus.PENDING) {
+        setError('Your payment is still pending admin verification. You will be able to access your courses once approved.');
+        setIsLoading(false);
+        return;
+      }
+
       if (password.length < 4) {
         setError('Password must be at least 4 characters long!');
         setIsLoading(false);
         return;
       }
+
+      fetch('/api/activity/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'LOGIN',
+          studentId: student.id,
+          studentName: student.fullName,
+          studentEmail: student.email,
+          details: 'Signed in to the Student Portal.'
+        })
+      }).catch(() => {});
 
       setIsLoading(false);
       localStorage.setItem('hogaan_last_registered_email', student.email);
@@ -124,12 +157,27 @@ const StudentLogin: React.FC<StudentLoginProps> = ({
     setTimeout(() => {
       const student = students.find(s => s.email.toLowerCase() === studentEmail.toLowerCase());
       if (student) {
-        if (student.status === StudentStatus.APPROVED || student.status === StudentStatus.PENDING) {
+        if (student.status === StudentStatus.APPROVED) {
+          fetch('/api/activity/event', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'LOGIN',
+              studentId: student.id,
+              studentName: student.fullName,
+              studentEmail: student.email,
+              details: 'Signed in via Google account selector.'
+            })
+          }).catch(() => {});
           localStorage.setItem('hogaan_last_registered_email', student.email);
           if (student.phone) {
             localStorage.setItem('hogaan_last_registered_phone', student.phone);
           }
           onLoginSuccess(student);
+        } else if (student.status === StudentStatus.BLOCKED) {
+          setError(`Your account (${studentEmail}) has been blocked by the HOGAAN Academy administrator.`);
+        } else if (student.status === StudentStatus.PENDING) {
+          setError(`Your payment for (${studentEmail}) is still pending admin verification. Please check back once approved.`);
         } else {
           setError(`Google Account (${studentEmail}) registration was rejected.`);
         }

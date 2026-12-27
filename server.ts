@@ -2,6 +2,7 @@ import express from "express";
 import http from "http";
 import path from "path";
 import fs from "fs";
+import crypto from "crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import nodemailer from "nodemailer";
 import { GoogleGenAI, LiveServerMessage, Modality, Type } from "@google/genai";
@@ -13,7 +14,96 @@ const NOTIFS_FILE = path.join(process.cwd(), "notifications.json");
 const CHATS_FILE = path.join(process.cwd(), "chats.json");
 const EMAILS_FILE = path.join(process.cwd(), "emails.json");
 const CERTIFICATES_FILE = path.join(process.cwd(), "certificates.json");
+const ACTIVITY_FILE = path.join(process.cwd(), "activity.json");
+const ADMIN_AUTH_FILE = path.join(process.cwd(), "admin-auth.json");
 const ADMIN_NOTIFY_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || "Maxmaadcabdi197@gmail.com";
+const ALLOWED_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "maxmaadcabdi197@gmail.com").trim().toLowerCase();
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const adminSessions = new Map<string, { email: string; expiresAt: number }>();
+
+function hashPassword(password: string, existingSalt?: string): { salt: string; hash: string } {
+  const salt = existingSalt || crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return { salt, hash };
+}
+
+function verifyPasswordHash(password: string, salt: string, storedHashHex: string): boolean {
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const stored = Buffer.from(storedHashHex, "hex");
+    if (derived.length !== stored.length) return false;
+    return crypto.timingSafeEqual(derived, stored);
+  } catch {
+    return false;
+  }
+}
+
+function verifyEnvPasscode(input: string, envSecret: string): boolean {
+  const a = Buffer.from(input, "utf-8");
+  const b = Buffer.from(envSecret, "utf-8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function getAdminAuthConfig(): { configured: boolean; source: "env" | "claimed" | "none" } {
+  const envPass = String(process.env.ADMIN_PASSWORD || "").trim();
+  if (envPass) return { configured: true, source: "env" };
+  const stored = readJSON(ADMIN_AUTH_FILE, null);
+  if (stored && typeof stored.hash === "string" && typeof stored.salt === "string") {
+    return { configured: true, source: "claimed" };
+  }
+  return { configured: false, source: "none" };
+}
+
+function getBearerToken(req: express.Request): string {
+  const auth = String(req.headers.authorization || "");
+  if (!auth.startsWith("Bearer ")) return "";
+  return auth.slice(7).trim();
+}
+
+function isValidAdminSession(req: express.Request): { email: string } | null {
+  const token = getBearerToken(req);
+  if (!token) return null;
+  const session = adminSessions.get(token);
+  if (!session) return null;
+  if (Date.now() > session.expiresAt) {
+    adminSessions.delete(token);
+    return null;
+  }
+  return { email: session.email };
+}
+
+function requireAdminAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const session = isValidAdminSession(req);
+  if (!session || session.email !== ALLOWED_ADMIN_EMAIL) {
+    return res.status(401).json({ error: "Admin authentication required. Please sign in with the authorized admin Gmail." });
+  }
+  next();
+}
+
+function recordActivity(entry: {
+  type: "REGISTERED" | "APPROVED" | "REJECTED" | "BLOCKED" | "UNBLOCKED" | "DELETED" | "LOGIN" | "LOGIN_BLOCKED" | "CHAT_MESSAGE" | "CERTIFICATE_ISSUED";
+  studentId?: string;
+  studentName: string;
+  studentEmail?: string;
+  details: string;
+}) {
+  const list = readJSON(ACTIVITY_FILE, []);
+  const items = Array.isArray(list) ? list : [];
+  const newEvent = {
+    id: "act-" + Math.random().toString(36).substr(2, 9),
+    type: entry.type,
+    studentId: entry.studentId || undefined,
+    studentName: String(entry.studentName || "Unknown").slice(0, 120),
+    studentEmail: entry.studentEmail ? String(entry.studentEmail).slice(0, 120) : undefined,
+    details: String(entry.details || "").slice(0, 320),
+    timestamp: new Date().toLocaleDateString("en-US") + " " + new Date().toLocaleTimeString("en-US")
+  };
+  items.unshift(newEvent);
+  writeJSON(ACTIVITY_FILE, items.slice(0, 300));
+  broadcast("student_activity", newEvent);
+  return newEvent;
+}
 
 const defaultChats = [
   {
@@ -228,6 +318,7 @@ function normalizeStudentStatus(status: string): string {
   const upper = String(status || "").toUpperCase();
   if (upper === "APPROVED") return "Approved";
   if (upper === "REJECTED") return "Rejected";
+  if (upper === "BLOCKED") return "Blocked";
   if (upper === "PENDING") return "Pending";
   return status;
 }
@@ -283,6 +374,9 @@ Student Details:
 • Address: ${student.address || "N/A"}
 • Registration Type: ${formatRegistrationType(student.registrationType)}
 • Payment: ${paymentLine}
+• Payment Method: ${student.paymentMethod || "N/A"}
+• Payment Reference / TX ID: ${student.paymentReference || "N/A"}
+• Payment Receipt Attached: ${student.paymentReceiptUrl ? "Yes (Review in Admin Pending List)" : "No"}
 • Registration Date: ${student.registrationDate || new Date().toLocaleDateString("en-US")}
 • Status: ${normalizeStudentStatus(student.status)}
 
@@ -406,12 +500,24 @@ async function startServer() {
   });
 
   app.post("/api/chats", (req, res) => {
+    const senderId = String(req.body.senderId || "").trim();
+    const senderName = String(req.body.senderName || "Student").trim();
+    const senderRole = req.body.senderRole || "student";
+
+    if (senderRole === "student" && senderId) {
+      const students = readJSON(STUDENTS_FILE, []);
+      const match = (Array.isArray(students) ? students : []).find((s: any) => s.id === senderId);
+      if (match && String(match.status || "").toUpperCase() === "BLOCKED") {
+        return res.status(403).json({ error: "Your account has been blocked by the administrator." });
+      }
+    }
+
     const chats = readJSON(CHATS_FILE, defaultChats);
     const newMessage = {
       id: Math.random().toString(36).substr(2, 9),
-      senderId: req.body.senderId,
-      senderName: req.body.senderName,
-      senderRole: req.body.senderRole || "student",
+      senderId,
+      senderName,
+      senderRole,
       text: req.body.text || "",
       imageUrl: req.body.imageUrl || undefined,
       timestamp: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
@@ -420,7 +526,120 @@ async function startServer() {
     const trimmedChats = chats.slice(-150);
     writeJSON(CHATS_FILE, trimmedChats);
     broadcast("new_chat_message", newMessage);
+
+    if (senderRole === "student") {
+      recordActivity({
+        type: "CHAT_MESSAGE",
+        studentId: senderId,
+        studentName: senderName,
+        details: `Sent a chat message: "${String(newMessage.text || "Shared an image").slice(0, 120)}"`
+      });
+    }
+
     res.status(201).json(newMessage);
+  });
+
+  // ===== Admin Authentication & Activity Routes =====
+  app.get("/api/admin/status", (req, res) => {
+    const authConfig = getAdminAuthConfig();
+    const session = isValidAdminSession(req);
+    res.json({
+      configured: authConfig.configured,
+      source: authConfig.source,
+      authenticated: Boolean(session),
+      email: session?.email || undefined,
+      allowedEmail: ALLOWED_ADMIN_EMAIL
+    });
+  });
+
+  app.post("/api/admin/claim", (req, res) => {
+    const envPass = String(process.env.ADMIN_PASSWORD || "").trim();
+    if (envPass) {
+      return res.status(409).json({ error: "Admin password is already configured via server environment secrets." });
+    }
+    const existing = readJSON(ADMIN_AUTH_FILE, null);
+    if (existing && existing.hash && existing.salt) {
+      return res.status(409).json({ error: "Admin account has already been claimed. Please sign in instead." });
+    }
+
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const password = String(req.body?.password || "");
+
+    if (email !== ALLOWED_ADMIN_EMAIL) {
+      return res.status(403).json({ error: "Access denied. Only the authorized admin Gmail can activate admin access." });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ error: "Admin password must be at least 8 characters long." });
+    }
+
+    const { salt, hash } = hashPassword(password);
+    writeJSON(ADMIN_AUTH_FILE, {
+      email: ALLOWED_ADMIN_EMAIL,
+      salt,
+      hash,
+      claimedAt: new Date().toISOString()
+    });
+
+    const token = crypto.randomBytes(32).toString("hex");
+    adminSessions.set(token, { email: ALLOWED_ADMIN_EMAIL, expiresAt: Date.now() + ADMIN_SESSION_TTL_MS });
+    res.status(201).json({ success: true, token, email: ALLOWED_ADMIN_EMAIL });
+  });
+
+  app.post("/api/admin/login", (req, res) => {
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const password = String(req.body?.password || "");
+
+    if (email !== ALLOWED_ADMIN_EMAIL) {
+      return res.status(403).json({ error: "Access denied. Only the authorized admin Gmail can sign in as admin." });
+    }
+
+    const envPass = String(process.env.ADMIN_PASSWORD || "").trim();
+    let valid = false;
+
+    if (envPass) {
+      valid = verifyEnvPasscode(password, envPass);
+    } else {
+      const stored = readJSON(ADMIN_AUTH_FILE, null);
+      if (!stored || !stored.hash || !stored.salt) {
+        return res.status(409).json({ error: "Admin password has not been set yet. Complete the first-run setup first." });
+      }
+      valid = verifyPasswordHash(password, stored.salt, stored.hash);
+    }
+
+    if (!valid) {
+      return res.status(401).json({ error: "Incorrect admin password." });
+    }
+
+    const token = crypto.randomBytes(32).toString("hex");
+    adminSessions.set(token, { email: ALLOWED_ADMIN_EMAIL, expiresAt: Date.now() + ADMIN_SESSION_TTL_MS });
+    res.json({ success: true, token, email: ALLOWED_ADMIN_EMAIL });
+  });
+
+  app.post("/api/admin/logout", (req, res) => {
+    const token = getBearerToken(req);
+    if (token) adminSessions.delete(token);
+    res.json({ success: true });
+  });
+
+  app.get("/api/admin/activity", requireAdminAuth, (_req, res) => {
+    const list = readJSON(ACTIVITY_FILE, []);
+    res.json(Array.isArray(list) ? list : []);
+  });
+
+  app.post("/api/activity/event", (req, res) => {
+    const { type, studentId, studentName, studentEmail, details } = req.body || {};
+    const allowedTypes = ["LOGIN", "LOGIN_BLOCKED"];
+    if (!allowedTypes.includes(String(type))) {
+      return res.status(400).json({ error: "Invalid activity event type." });
+    }
+    const event = recordActivity({
+      type,
+      studentId,
+      studentName: studentName || "Student",
+      studentEmail,
+      details: details || ""
+    });
+    res.status(201).json(event);
   });
 
   app.get("/api/updates/stream", (req, res) => {
@@ -476,10 +695,35 @@ async function startServer() {
 
   app.post("/api/students", async (req, res) => {
     const students = readJSON(STUDENTS_FILE, []);
-    const newStudent = req.body;
+    const incoming = req.body || {};
+    const rawReceipt = typeof incoming.paymentReceiptUrl === "string" ? incoming.paymentReceiptUrl.trim() : "";
+    const isValidReceipt =
+      rawReceipt === "" ||
+      (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawReceipt) && rawReceipt.length <= 2_500_000);
+
+    if (!isValidReceipt) {
+      return res.status(400).json({ error: "Invalid payment receipt image format or size (max 2MB JPG/PNG/WEBP)." });
+    }
+
+    const newStudent = {
+      ...incoming,
+      paymentMethod: typeof incoming.paymentMethod === "string" ? incoming.paymentMethod.trim().slice(0, 60) : undefined,
+      paymentReference: typeof incoming.paymentReference === "string" ? incoming.paymentReference.trim().slice(0, 120) : undefined,
+      paymentReceiptUrl: rawReceipt || undefined,
+      status: incoming.status ? normalizeStudentStatus(incoming.status) : "Pending"
+    };
+
     students.push(newStudent);
     writeJSON(STUDENTS_FILE, students);
     broadcast("student_registered", newStudent);
+
+    recordActivity({
+      type: "REGISTERED",
+      studentId: newStudent.id,
+      studentName: newStudent.fullName || "New Student",
+      studentEmail: newStudent.email,
+      details: `Submitted registration (${newStudent.amount ? `${newStudent.amount} ${newStudent.currency || "USD"}` : "Paid"}${newStudent.paymentMethod ? ` via ${newStudent.paymentMethod}` : ""}${newStudent.paymentReference ? ` • Ref: ${newStudent.paymentReference}` : ""})`
+    });
 
     let adminEmail = null;
     try {
@@ -491,7 +735,7 @@ async function startServer() {
     res.status(201).json({ ...newStudent, adminEmailStatus: adminEmail?.deliveryStatus || "PENDING_SMTP_CONFIG" });
   });
 
-  app.post("/api/students/:id/:action", (req, res) => {
+  app.post("/api/students/:id/:action", requireAdminAuth, (req, res) => {
     const { id, action } = req.params;
     const students = readJSON(STUDENTS_FILE, []);
     const student = students.find((s: any) => s.id === id);
@@ -506,6 +750,9 @@ async function startServer() {
 
     if (action === "approve") {
       student.status = "Approved";
+      student.paymentVerifiedAt = new Date().toLocaleDateString("en-US") + " " + new Date().toLocaleTimeString("en-US");
+      student.blockedAt = undefined;
+      student.blockedReason = undefined;
 
       if (previousStatus === "PENDING") {
         emailSent = sendSimulatedEmail(student, "APPROVED");
@@ -525,6 +772,13 @@ async function startServer() {
       notifications.unshift(notification);
       writeJSON(NOTIFS_FILE, notifications.slice(0, 20));
       broadcast("student_approved", { student, notification, emailSent });
+      recordActivity({
+        type: "APPROVED",
+        studentId: student.id,
+        studentName: student.fullName,
+        studentEmail: student.email,
+        details: "Payment verified and application approved by admin."
+      });
     } else if (action === "reject") {
       student.status = "Rejected";
 
@@ -546,12 +800,82 @@ async function startServer() {
       notifications.unshift(notification);
       writeJSON(NOTIFS_FILE, notifications.slice(0, 20));
       broadcast("student_rejected", { student, notification, emailSent });
+      recordActivity({
+        type: "REJECTED",
+        studentId: student.id,
+        studentName: student.fullName,
+        studentEmail: student.email,
+        details: "Application rejected by admin."
+      });
+    } else if (action === "block") {
+      const reason = String(req.body?.reason || "Blocked by administrator").trim().slice(0, 200);
+      student.status = "Blocked";
+      student.blockedAt = new Date().toLocaleDateString("en-US") + " " + new Date().toLocaleTimeString("en-US");
+      student.blockedReason = reason;
+
+      notification = {
+        id: Math.random().toString(36).substr(2, 9),
+        studentId: student.id,
+        studentName: student.fullName,
+        message: `${student.fullName} has been blocked from HOGAAN Academy.`,
+        timestamp: new Date().toLocaleTimeString("en-US"),
+        type: "error"
+      };
+      broadcast("student_blocked", { student, notification });
+      recordActivity({
+        type: "BLOCKED",
+        studentId: student.id,
+        studentName: student.fullName,
+        studentEmail: student.email,
+        details: `Blocked from system. Reason: ${reason}`
+      });
+    } else if (action === "unblock") {
+      student.status = "Approved";
+      student.blockedAt = undefined;
+      student.blockedReason = undefined;
+
+      notification = {
+        id: Math.random().toString(36).substr(2, 9),
+        studentId: student.id,
+        studentName: student.fullName,
+        message: `${student.fullName} has been unblocked and restored.`,
+        timestamp: new Date().toLocaleTimeString("en-US"),
+        type: "success"
+      };
+      broadcast("student_approved", { student, notification });
+      recordActivity({
+        type: "UNBLOCKED",
+        studentId: student.id,
+        studentName: student.fullName,
+        studentEmail: student.email,
+        details: "Account unblocked and restored to Approved by admin."
+      });
     } else {
       return res.status(400).json({ error: "Invalid action" });
     }
 
     writeJSON(STUDENTS_FILE, students);
     res.json({ student, notification, emailSent, success: true });
+  });
+
+  app.delete("/api/students/:id", requireAdminAuth, (req, res) => {
+    const { id } = req.params;
+    const students = readJSON(STUDENTS_FILE, []);
+    const target = (Array.isArray(students) ? students : []).find((s: any) => s.id === id);
+    if (!target) {
+      return res.status(404).json({ error: "Student not found" });
+    }
+    const updated = (Array.isArray(students) ? students : []).filter((s: any) => s.id !== id);
+    writeJSON(STUDENTS_FILE, updated);
+    broadcast("student_deleted", { id });
+    recordActivity({
+      type: "DELETED",
+      studentId: target.id,
+      studentName: target.fullName || "Student",
+      studentEmail: target.email,
+      details: "Student account permanently deleted by admin."
+    });
+    res.json({ success: true, id });
   });
 
   app.get("/api/notifications", (_req, res) => {
@@ -888,7 +1212,7 @@ ${modeInstructions}`;
     res.json({ found: true, certificate: match });
   });
 
-  app.post("/api/certificates", (req, res) => {
+  app.post("/api/certificates", requireAdminAuth, (req, res) => {
     const { code, studentName, courseTitle, level, issueDate, imageUrl } = req.body || {};
     const cleanCode = String(code || "").trim();
     const cleanName = String(studentName || "").trim();
@@ -924,7 +1248,95 @@ ${modeInstructions}`;
     res.status(201).json(newCertificate);
   });
 
-  app.delete("/api/certificates/:id", (req, res) => {
+  app.post("/api/certificates/auto-issue", (req, res) => {
+    const { studentId, studentName, courseId, courseTitle, level, score, totalQuestions } = req.body || {};
+    const cleanName = String(studentName || "").trim();
+    const cleanCourse = String(courseTitle || "").trim();
+    const cleanStudentId = String(studentId || "").trim();
+    const cleanCourseId = String(courseId || "").trim();
+    const cleanLevel = String(level || "").trim();
+    const numericScore = Number(score);
+    const numericTotal = Number(totalQuestions);
+
+    if (!cleanName || !cleanCourse) {
+      return res.status(400).json({ error: "Student name and course title are required." });
+    }
+    if (!Number.isFinite(numericScore) || !Number.isFinite(numericTotal) || numericTotal <= 0) {
+      return res.status(400).json({ error: "Valid exam score and question count are required." });
+    }
+
+    const boundedScore = Math.max(0, Math.min(numericScore, numericTotal));
+    const scorePercent = Math.round((boundedScore / numericTotal) * 100);
+    if (scorePercent < 70) {
+      return res.status(400).json({ error: "Minimum passing score is 70% to earn a certificate." });
+    }
+
+    const certificates = readJSON(CERTIFICATES_FILE, defaultCertificates);
+    const list = Array.isArray(certificates) ? certificates : [];
+
+    // Avoid issuing duplicate certificates for the same student and course
+    const existing = list.find((c: any) => {
+      const sameCourse = cleanCourseId
+        ? String(c.courseId || "") === cleanCourseId
+        : String(c.courseTitle || "").toLowerCase() === cleanCourse.toLowerCase();
+      const sameStudent = cleanStudentId
+        ? String(c.studentId || "") === cleanStudentId
+        : String(c.studentName || "").toLowerCase() === cleanName.toLowerCase();
+      return sameCourse && sameStudent;
+    });
+
+    if (existing) {
+      if (scorePercent > (Number(existing.scorePercent) || 0)) {
+        existing.scorePercent = scorePercent;
+        writeJSON(CERTIFICATES_FILE, list);
+      }
+      return res.json({ certificate: existing, existing: true });
+    }
+
+    const existingCodes = new Set(list.map((c: any) => String(c.code || "").trim()));
+    let uniqueCode = "";
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const candidate = String(Math.floor(100000 + Math.random() * 900000));
+      if (!existingCodes.has(candidate)) {
+        uniqueCode = candidate;
+        break;
+      }
+    }
+    if (!uniqueCode) {
+      return res.status(500).json({ error: "Could not allocate a unique certificate code. Please try again." });
+    }
+
+    const now = new Date();
+    const issueDate = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+    const referenceNo = `HA-${now.getFullYear()}-${String(10000 + Math.floor(Math.random() * 90000))}`;
+
+    const newCertificate = {
+      id: "cert-" + Math.random().toString(36).substr(2, 9),
+      code: uniqueCode,
+      studentId: cleanStudentId || undefined,
+      studentName: cleanName,
+      courseId: cleanCourseId || undefined,
+      courseTitle: cleanCourse,
+      level: cleanLevel || referenceNo,
+      referenceNo,
+      scorePercent,
+      autoIssued: true,
+      issueDate
+    };
+
+    list.unshift(newCertificate);
+    writeJSON(CERTIFICATES_FILE, list);
+    broadcast("certificate_added", newCertificate);
+    recordActivity({
+      type: "CERTIFICATE_ISSUED",
+      studentId: newCertificate.studentId,
+      studentName: newCertificate.studentName,
+      details: `Passed ${newCertificate.courseTitle} final exam (${newCertificate.scorePercent}%) — Certificate #${newCertificate.code}`
+    });
+    res.status(201).json({ certificate: newCertificate, existing: false });
+  });
+
+  app.delete("/api/certificates/:id", requireAdminAuth, (req, res) => {
     const { id } = req.params;
     const certificates = readJSON(CERTIFICATES_FILE, []);
     const updated = (Array.isArray(certificates) ? certificates : []).filter((c: any) => c.id !== id);
@@ -936,9 +1348,67 @@ ${modeInstructions}`;
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa",
     });
+
+    // Vite 6 still injects /@vite/client and connects to ws://host:24678 even when
+    // hmr: false and ws: false are set in middlewareMode. Serve a WebSocket-free
+    // client stub that keeps CSS style injection and module helpers intact.
+    const noWsViteClient = `
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement("style");
+    style.setAttribute("type", "text/css");
+    style.setAttribute("data-vite-dev-id", id);
+    style.textContent = content;
+    document.head.appendChild(style);
+  } else {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== "." && url[0] !== "/") return url;
+  const pathname = url.replace(/[?#].*$/, "");
+  const { search, hash } = new URL(url, window.location.origin);
+  return \`\${pathname}?\${queryToInject}\${search ? "&" + search.slice(1) : ""}\${hash || ""}\`;
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export class ErrorOverlay extends HTMLElement {}
+`;
+
+    app.use((req, res, next) => {
+      if (req.path === "/@vite/client") {
+        res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        return res.status(200).send(noWsViteClient);
+      }
+      next();
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");

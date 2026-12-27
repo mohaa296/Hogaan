@@ -1,21 +1,15 @@
-import React, { useState } from 'react';
-import { jsPDF } from 'jspdf';
+import React, { useMemo, useState } from 'react';
 import { CertificateRecord } from '../types';
+import {
+  downloadCertificatePdf,
+  downloadCertificatePng,
+  generateCertificatePreviewUrl,
+} from '../utils/certificateRenderer';
 
 interface GetCertificateProps {
   certificates?: CertificateRecord[];
   onBack: () => void;
 }
-
-const loadImageElement = (src: string): Promise<HTMLImageElement> => {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Failed to load certificate image'));
-    img.src = src;
-  });
-};
 
 const GetCertificate: React.FC<GetCertificateProps> = ({ certificates = [], onBack }) => {
   const [code, setCode] = useState('');
@@ -23,6 +17,16 @@ const GetCertificate: React.FC<GetCertificateProps> = ({ certificates = [], onBa
   const [verifiedCert, setVerifiedCert] = useState<CertificateRecord | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [downloadingFormat, setDownloadingFormat] = useState<'png' | 'pdf' | null>(null);
+
+  const displayImageUrl = useMemo(() => {
+    if (!verifiedCert) return '';
+    if (verifiedCert.imageUrl) return verifiedCert.imageUrl;
+    try {
+      return generateCertificatePreviewUrl(verifiedCert);
+    } catch {
+      return '';
+    }
+  }, [verifiedCert]);
 
   const handleCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 6);
@@ -64,60 +68,20 @@ const GetCertificate: React.FC<GetCertificateProps> = ({ certificates = [], onBa
   };
 
   const handleDownloadPng = async () => {
-    if (!verifiedCert?.imageUrl || downloadingFormat) return;
+    if (!verifiedCert || downloadingFormat) return;
     setDownloadingFormat('png');
     try {
-      const img = await loadImageElement(verifiedCert.imageUrl);
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth || img.width;
-      canvas.height = img.naturalHeight || img.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas unavailable');
-      ctx.drawImage(img, 0, 0);
-      const pngDataUrl = canvas.toDataURL('image/png');
-
-      const link = document.createElement('a');
-      link.href = pngDataUrl;
-      link.download = `hogaan-certificate-${verifiedCert.code}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch {
-      const link = document.createElement('a');
-      link.href = verifiedCert.imageUrl;
-      link.download = `hogaan-certificate-${verifiedCert.code}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      await downloadCertificatePng(verifiedCert);
     } finally {
       setDownloadingFormat(null);
     }
   };
 
   const handleDownloadPdf = async () => {
-    if (!verifiedCert?.imageUrl || downloadingFormat) return;
+    if (!verifiedCert || downloadingFormat) return;
     setDownloadingFormat('pdf');
     try {
-      const img = await loadImageElement(verifiedCert.imageUrl);
-      const width = img.naturalWidth || img.width;
-      const height = img.naturalHeight || img.height;
-      const orientation = width > height ? 'landscape' : 'portrait';
-
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas unavailable');
-      ctx.drawImage(img, 0, 0);
-      const imgData = canvas.toDataURL('image/jpeg', 0.95);
-
-      const pdf = new jsPDF({
-        orientation,
-        unit: 'px',
-        format: [width, height]
-      });
-      pdf.addImage(imgData, 'JPEG', 0, 0, width, height);
-      pdf.save(`hogaan-certificate-${verifiedCert.code}.pdf`);
+      await downloadCertificatePdf(verifiedCert);
     } catch {
       window.print();
     } finally {
@@ -236,11 +200,11 @@ const GetCertificate: React.FC<GetCertificateProps> = ({ certificates = [], onBa
             </div>
 
             <div className="p-6 sm:p-10">
-              {verifiedCert.imageUrl ? (
+              {displayImageUrl ? (
                 <div className="space-y-6">
                   <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 shadow-inner">
                     <img
-                      src={verifiedCert.imageUrl}
+                      src={displayImageUrl}
                       alt={`Certificate for ${verifiedCert.studentName}`}
                       className="w-full max-h-[750px] object-contain mx-auto"
                     />

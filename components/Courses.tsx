@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
-import { Student, Course } from '../types';
+import { Student, Course, CertificateRecord } from '../types';
 import StudentChat from './StudentChat';
+import CourseFinalExamModal from './CourseFinalExamModal';
 import { ENGLISH_LESSONS_MAP, ENGLISH_LEVELS, INITIAL_ENGLISH_QA, LessonItem } from '../data/englishCurriculum';
+import { downloadCertificatePdf, downloadCertificatePng } from '../utils/certificateRenderer';
 
 interface CoursesProps {
   student: Student;
   courses: Course[];
+  certificates?: CertificateRecord[];
+  onCertificateIssued?: (cert: CertificateRecord) => void;
   onBack: () => void;
   onRegisterRedirect?: () => void;
   onLoginRedirect?: () => void;
@@ -43,9 +47,20 @@ const p = {
 const isPaidStudent = (regType?: string) => regType === 'Lacag ah' || regType === 'Paid';
 const formatGender = (gender?: string) => (gender === 'Lab' || gender === 'Labood' || gender === 'Male' ? p.male : p.female);
 
-const Courses: React.FC<CoursesProps> = ({ student, courses, onBack, onRegisterRedirect, onLoginRedirect }) => {
+const Courses: React.FC<CoursesProps> = ({
+  student,
+  courses,
+  certificates = [],
+  onCertificateIssued,
+  onBack,
+  onRegisterRedirect,
+  onLoginRedirect
+}) => {
   const [activeTab, setActiveTab] = useState<'courses' | 'chat' | 'profile' | 'verify'>('courses');
   const [copied, setCopied] = useState(false);
+  const [showFinalExam, setShowFinalExam] = useState(false);
+  const [localCerts, setLocalCerts] = useState<CertificateRecord[]>([]);
+  const [downloadingCertId, setDownloadingCertId] = useState<string | null>(null);
 
   // Verification Form states
   const [verifyName, setVerifyName] = useState(student.fullName || '');
@@ -867,6 +882,70 @@ const Courses: React.FC<CoursesProps> = ({ student, courses, onBack, onRegisterR
                       </div>
                     </div>
 
+                    {/* Final Exam & Automatic Certificate Card */}
+                    {(() => {
+                      const allCerts = [...localCerts, ...certificates.filter(c => !localCerts.some(lc => lc.id === c.id))];
+                      const earnedCert = allCerts.find(c => {
+                        const sameCourse = c.courseId
+                          ? c.courseId === selectedCourse.id
+                          : c.courseTitle.toLowerCase() === selectedCourse.title.toLowerCase();
+                        const sameStudent = c.studentId
+                          ? c.studentId === student.id
+                          : c.studentName.toLowerCase() === student.fullName.toLowerCase();
+                        return sameCourse && sameStudent;
+                      });
+                      const progressPct = getCourseProgressPercent(selectedCourse.id, selectedCourse.title);
+                      return (
+                        <div className={`p-6 rounded-3xl border shadow-sm space-y-4 ${
+                          earnedCert
+                            ? 'bg-emerald-50 border-emerald-200'
+                            : 'bg-gradient-to-br from-[#10223d] via-[#172f54] to-[#10223d] text-white border-[#10223d]'
+                        }`}>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center space-x-3">
+                              <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                                earnedCert ? 'bg-emerald-600 text-white' : 'bg-gradient-to-br from-[#B932B8] to-[#3084FB] text-white'
+                              }`}>
+                                <i className={`fas ${earnedCert ? 'fa-certificate' : 'fa-award'} text-lg`}></i>
+                              </div>
+                              <div>
+                                <p className={`text-[10px] font-black uppercase tracking-widest ${earnedCert ? 'text-emerald-700' : 'text-purple-300'}`}>
+                                  {earnedCert ? 'Certificate Earned' : 'Final Exam'}
+                                </p>
+                                <h4 className={`text-sm font-black leading-tight ${earnedCert ? 'text-emerald-950' : 'text-white'}`}>
+                                  {earnedCert ? `Code #${earnedCert.code}` : 'Earn Your Certificate'}
+                                </h4>
+                              </div>
+                            </div>
+                            <span className={`text-[10px] font-black px-2.5 py-1 rounded-full ${
+                              earnedCert ? 'bg-emerald-200 text-emerald-900' : 'bg-white/15 text-white'
+                            }`}>
+                              {earnedCert
+                                ? `${earnedCert.scorePercent ?? 100}%`
+                                : `${progressPct}%`}
+                            </span>
+                          </div>
+                          <p className={`text-[11px] font-medium leading-relaxed ${earnedCert ? 'text-emerald-800' : 'text-slate-300'}`}>
+                            {earnedCert
+                              ? 'Congratulations! Your official certificate is ready to view, download as PNG/PDF, or verify anytime.'
+                              : 'Pass the course final exam (70%+) to automatically receive your official HOGAAN certificate with a unique 6-digit code.'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setShowFinalExam(true)}
+                            className={`w-full py-3 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all active:scale-[0.98] cursor-pointer ${
+                              earnedCert
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-md'
+                                : 'bg-gradient-to-r from-[#B932B8] to-[#3084FB] hover:opacity-95 text-white shadow-lg'
+                            }`}
+                          >
+                            <i className={`fas ${earnedCert ? 'fa-eye' : 'fa-pen-nib'} mr-2`}></i>
+                            {earnedCert ? 'View & Download Certificate' : 'Take Final Exam'}
+                          </button>
+                        </div>
+                      );
+                    })()}
+
                     {/* Fast Academic Support Banner */}
                     <div className="bg-gradient-to-r from-slate-900 to-slate-950 p-6 rounded-3xl text-white border border-white/5 relative overflow-hidden text-center space-y-4">
                       <div className="absolute top-0 right-0 w-24 h-24 bg-[#B932B8]/30 blur-2xl rounded-full pointer-events-none"></div>
@@ -1292,6 +1371,96 @@ const Courses: React.FC<CoursesProps> = ({ student, courses, onBack, onRegisterR
                 <span>{p.print_card}</span>
               </button>
             </div>
+
+            {/* Earned Certificates Section */}
+            {(() => {
+              const allCerts = [...localCerts, ...certificates.filter(c => !localCerts.some(lc => lc.id === c.id))];
+              const myCerts = allCerts.filter(c =>
+                c.studentId
+                  ? c.studentId === student.id
+                  : c.studentName.toLowerCase() === student.fullName.toLowerCase()
+              );
+              return (
+                <div className="col-span-full bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-5 print:hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div className="flex items-center space-x-3">
+                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#B932B8] to-[#3084FB] text-white flex items-center justify-center">
+                        <i className="fas fa-certificate"></i>
+                      </div>
+                      <div>
+                        <h3 className="text-base font-black text-[#10223d]">My Earned Certificates</h3>
+                        <p className="text-xs text-slate-500 font-medium">Automatically issued when you pass a course final exam (70%+).</p>
+                      </div>
+                    </div>
+                    <span className="text-xs font-black px-3 py-1 rounded-full bg-slate-100 text-[#10223d]">
+                      {myCerts.length} {myCerts.length === 1 ? 'Certificate' : 'Certificates'}
+                    </span>
+                  </div>
+
+                  {myCerts.length === 0 ? (
+                    <div className="text-center py-8 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                      <i className="fas fa-award text-3xl text-slate-300 mb-2"></i>
+                      <p className="text-sm font-bold text-slate-600">No certificates earned yet</p>
+                      <p className="text-xs text-slate-400 mt-1">Open any course and pass the Final Exam to receive your verified 6-digit certificate automatically.</p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {myCerts.map(cert => (
+                        <div key={cert.id} className="p-5 rounded-2xl border border-emerald-200 bg-emerald-50/40 flex flex-col justify-between gap-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
+                                Verified • {cert.issueDate}
+                              </p>
+                              <h4 className="text-sm font-black text-[#10223d] mt-1">{cert.courseTitle}</h4>
+                              <p className="text-xs text-slate-500 font-medium mt-0.5">
+                                {cert.level || 'English Course'}
+                                {typeof cert.scorePercent === 'number' && ` • Score: ${cert.scorePercent}%`}
+                              </p>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-lg bg-[#10223d] text-white font-mono text-xs font-black tracking-wider shrink-0">
+                              #{cert.code}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={downloadingCertId === `${cert.id}-png`}
+                              onClick={async () => {
+                                setDownloadingCertId(`${cert.id}-png`);
+                                try {
+                                  await downloadCertificatePng(cert);
+                                } finally {
+                                  setDownloadingCertId(null);
+                                }
+                              }}
+                              className="flex-1 py-2.5 px-3 rounded-xl bg-[#10223d] hover:bg-[#3084FB] text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer"
+                            >
+                              <i className="fas fa-file-image mr-1.5"></i>PNG
+                            </button>
+                            <button
+                              type="button"
+                              disabled={downloadingCertId === `${cert.id}-pdf`}
+                              onClick={async () => {
+                                setDownloadingCertId(`${cert.id}-pdf`);
+                                try {
+                                  await downloadCertificatePdf(cert);
+                                } finally {
+                                  setDownloadingCertId(null);
+                                }
+                              }}
+                              className="flex-1 py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#B932B8] to-[#3084FB] hover:opacity-95 text-white text-[11px] font-black uppercase tracking-wider transition-colors cursor-pointer"
+                            >
+                              <i className="fas fa-file-pdf mr-1.5"></i>PDF
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -1649,6 +1818,36 @@ const Courses: React.FC<CoursesProps> = ({ student, courses, onBack, onRegisterR
           </div>
         )}
       </div>
+
+      {showFinalExam && selectedCourse && (() => {
+        const allCerts = [...localCerts, ...certificates.filter(c => !localCerts.some(lc => lc.id === c.id))];
+        const existingCert = allCerts.find(c => {
+          const sameCourse = c.courseId
+            ? c.courseId === selectedCourse.id
+            : c.courseTitle.toLowerCase() === selectedCourse.title.toLowerCase();
+          const sameStudent = c.studentId
+            ? c.studentId === student.id
+            : c.studentName.toLowerCase() === student.fullName.toLowerCase();
+          return sameCourse && sameStudent;
+        }) || null;
+
+        return (
+          <CourseFinalExamModal
+            course={selectedCourse}
+            student={student}
+            lessons={getLessonsList(selectedCourse.id, selectedCourse.title)}
+            existingCertificate={existingCert}
+            onCertificateIssued={(newCert) => {
+              setLocalCerts(prev => {
+                if (prev.some(c => c.id === newCert.id)) return prev;
+                return [newCert, ...prev];
+              });
+              onCertificateIssued?.(newCert);
+            }}
+            onClose={() => setShowFinalExam(false)}
+          />
+        );
+      })()}
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AppState, Student, StudentStatus, AppNotification, Course, CertificateRecord } from './types';
+import { AppState, Student, StudentStatus, AppNotification, Course, CertificateRecord, ActivityEvent } from './types';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import StudentForm from './components/StudentForm';
@@ -14,9 +14,13 @@ import StudentChat from './components/StudentChat';
 import { useLanguage } from './LanguageContext';
 import Navbar from './components/Navbar';
 import StudentLogin from './components/StudentLogin';
+import AdminLogin from './components/AdminLogin';
+import ActivityMonitor from './components/ActivityMonitor';
 import { EmailsLog } from './components/EmailsLog';
 import GetCertificate from './components/GetCertificate';
 import CertificateManager from './components/CertificateManager';
+import RegistrationAnnouncementModal from './components/RegistrationAnnouncementModal';
+import OfflineIndicator from './components/OfflineIndicator';
 
 const App: React.FC = () => {
   const { t } = useLanguage();
@@ -29,6 +33,31 @@ const App: React.FC = () => {
   });
 
   const [toasts, setToasts] = useState<AppNotification[]>([]);
+  const [showRegistrationNotice, setShowRegistrationNotice] = useState<boolean>(true);
+  // Kept in React memory only (never stored in localStorage/sessionStorage)
+  const [adminToken, setAdminToken] = useState<string>('');
+  const [adminEmail, setAdminEmail] = useState<string>('');
+  const [activityEvents, setActivityEvents] = useState<ActivityEvent[]>([]);
+
+  const fetchAdminActivity = (token: string) => {
+    if (!token) return;
+    fetch('/api/admin/activity', {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(res => (res.ok ? res.json() : []))
+      .then(data => {
+        if (Array.isArray(data)) setActivityEvents(data);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    if (adminToken) {
+      fetchAdminActivity(adminToken);
+    } else {
+      setActivityEvents([]);
+    }
+  }, [adminToken]);
 
   const [activeStudent, setActiveStudent] = useState<Student | null>(() => {
     const saved = localStorage.getItem('hogaan_active_student');
@@ -215,6 +244,47 @@ const App: React.FC = () => {
             showToast(notification);
           }
         }
+
+        if (payload.type === "student_blocked") {
+          const { student, notification } = payload.data;
+          setState(prev => ({
+            ...prev,
+            students: prev.students.map(s => s.id === student.id ? { ...s, ...student, status: StudentStatus.BLOCKED } : s)
+          }));
+          setActiveStudent(curr => {
+            if (curr && curr.id === student.id) {
+              localStorage.removeItem('hogaan_active_student');
+              setState(prev => ({ ...prev, view: 'landing' }));
+              return null;
+            }
+            return curr;
+          });
+          if (notification) showToast(notification);
+        }
+
+        if (payload.type === "student_deleted") {
+          const { id } = payload.data;
+          setState(prev => ({
+            ...prev,
+            students: prev.students.filter(s => s.id !== id)
+          }));
+          setActiveStudent(curr => {
+            if (curr && curr.id === id) {
+              localStorage.removeItem('hogaan_active_student');
+              setState(prev => ({ ...prev, view: 'landing' }));
+              return null;
+            }
+            return curr;
+          });
+        }
+
+        if (payload.type === "student_activity") {
+          const newEvent: ActivityEvent = payload.data;
+          setActivityEvents(prev => {
+            if (prev.some(e => e.id === newEvent.id)) return prev;
+            return [newEvent, ...prev].slice(0, 300);
+          });
+        }
       } catch (err) {
         console.error("Error handling real-time push update:", err);
       }
@@ -243,7 +313,7 @@ const App: React.FC = () => {
 
   const addStudent = (newStudent: Student) => {
     const isPublicMode = state.view === 'public-register';
-    const initialStatus = isPublicMode ? StudentStatus.APPROVED : StudentStatus.PENDING;
+    const initialStatus = StudentStatus.PENDING;
     const studentWithStatus = { ...newStudent, status: initialStatus };
 
     fetch("/api/students", {
@@ -331,17 +401,35 @@ const App: React.FC = () => {
     }, 5000);
   };
 
+  const adminHeaders = () => ({
+    'Content-Type': 'application/json',
+    ...(adminToken ? { Authorization: `Bearer ${adminToken}` } : {})
+  });
+
+  const handleAdminLogout = () => {
+    if (adminToken) {
+      fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` }
+      }).catch(() => {});
+    }
+    setAdminToken('');
+    setAdminEmail('');
+    setActivityEvents([]);
+    setView('landing');
+  };
+
   const approveStudent = (id: string) => {
     const student = state.students.find(s => s.id === id);
-    if (!student) return;
+    if (!student || !adminToken) return;
 
-    fetch(`/api/students/${id}/approve`, { method: "POST" })
+    fetch(`/api/students/${id}/approve`, { method: "POST", headers: adminHeaders() })
       .then(res => res.json())
       .then(data => {
         if (data?.student) {
           setState(prev => ({
             ...prev,
-            students: prev.students.map(s => s.id === id ? { ...s, status: StudentStatus.APPROVED } : s),
+            students: prev.students.map(s => s.id === id ? { ...s, ...data.student, status: StudentStatus.APPROVED } : s),
             notifications: data.notification && !prev.notifications.some(n => n.id === data.notification.id)
               ? [data.notification, ...prev.notifications].slice(0, 20)
               : prev.notifications
@@ -350,34 +438,20 @@ const App: React.FC = () => {
       })
       .catch(err => {
         console.error("Error approving student on server:", err);
-        const newNotif: AppNotification = {
-          id: Math.random().toString(36).substr(2, 9),
-          studentId: student.id,
-          studentName: student.fullName,
-          message: `Approval email sent to ${student.fullName} (${student.email}).`,
-          timestamp: new Date().toLocaleTimeString('en-US'),
-          type: 'success'
-        };
-        setState(prev => ({
-          ...prev,
-          students: prev.students.map(s => s.id === id ? { ...s, status: StudentStatus.APPROVED } : s),
-          notifications: [newNotif, ...prev.notifications].slice(0, 20)
-        }));
-        showToast(newNotif);
       });
   };
 
   const rejectStudent = (id: string) => {
     const student = state.students.find(s => s.id === id);
-    if (!student) return;
+    if (!student || !adminToken) return;
 
-    fetch(`/api/students/${id}/reject`, { method: "POST" })
+    fetch(`/api/students/${id}/reject`, { method: "POST", headers: adminHeaders() })
       .then(res => res.json())
       .then(data => {
         if (data?.student) {
           setState(prev => ({
             ...prev,
-            students: prev.students.map(s => s.id === id ? { ...s, status: StudentStatus.REJECTED } : s),
+            students: prev.students.map(s => s.id === id ? { ...s, ...data.student, status: StudentStatus.REJECTED } : s),
             notifications: data.notification && !prev.notifications.some(n => n.id === data.notification.id)
               ? [data.notification, ...prev.notifications].slice(0, 20)
               : prev.notifications
@@ -386,21 +460,72 @@ const App: React.FC = () => {
       })
       .catch(err => {
         console.error("Error rejecting student:", err);
-        const newNotif: AppNotification = {
-          id: Math.random().toString(36).substr(2, 9),
-          studentId: student.id,
-          studentName: student.fullName,
-          message: `Rejection email sent to ${student.fullName} (${student.email}).`,
-          timestamp: new Date().toLocaleTimeString('en-US'),
-          type: 'error'
-        };
-        setState(prev => ({
-          ...prev,
-          students: prev.students.map(s => s.id === id ? { ...s, status: StudentStatus.REJECTED } : s),
-          notifications: [newNotif, ...prev.notifications].slice(0, 20)
-        }));
-        showToast(newNotif);
       });
+  };
+
+  const blockStudent = (id: string, reason: string) => {
+    if (!adminToken) return;
+    fetch(`/api/students/${id}/block`, {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ reason })
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data?.student) {
+          setState(prev => ({
+            ...prev,
+            students: prev.students.map(s => s.id === id ? { ...s, ...data.student, status: StudentStatus.BLOCKED } : s)
+          }));
+          if (data.notification) showToast(data.notification);
+        }
+      })
+      .catch(err => console.error("Error blocking student:", err));
+  };
+
+  const unblockStudent = (id: string) => {
+    if (!adminToken) return;
+    fetch(`/api/students/${id}/unblock`, {
+      method: "POST",
+      headers: adminHeaders()
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data?.student) {
+          setState(prev => ({
+            ...prev,
+            students: prev.students.map(s => s.id === id ? { ...s, ...data.student, status: StudentStatus.APPROVED } : s)
+          }));
+          if (data.notification) showToast(data.notification);
+        }
+      })
+      .catch(err => console.error("Error unblocking student:", err));
+  };
+
+  const deleteStudent = (id: string) => {
+    if (!adminToken) return;
+    fetch(`/api/students/${id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` }
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data?.success) {
+          setState(prev => ({
+            ...prev,
+            students: prev.students.filter(s => s.id !== id)
+          }));
+          showToast({
+            id: Math.random().toString(36).substr(2, 9),
+            studentId: id,
+            studentName: 'Student',
+            message: 'Student account permanently deleted.',
+            timestamp: new Date().toLocaleTimeString('en-US'),
+            type: 'error'
+          });
+        }
+      })
+      .catch(err => console.error("Error deleting student:", err));
   };
 
   const setView = (view: AppState['view']) => {
@@ -411,6 +536,17 @@ const App: React.FC = () => {
     switch (state.view) {
       case 'landing':
         return <LandingPage onSelectView={setView} courses={state.courses} />;
+      case 'admin-login':
+        return (
+          <AdminLogin
+            onSuccess={(token, email) => {
+              setAdminToken(token);
+              setAdminEmail(email);
+              setState(prev => ({ ...prev, view: 'dashboard' }));
+            }}
+            onCancel={() => setView('landing')}
+          />
+        );
       case 'student-login':
         return (
           <StudentLogin
@@ -420,7 +556,7 @@ const App: React.FC = () => {
               setState(prev => ({ ...prev, view: 'courses' }));
             }}
             onAdminLoginSuccess={() => {
-              setState(prev => ({ ...prev, view: 'dashboard' }));
+              setState(prev => ({ ...prev, view: adminToken ? 'dashboard' : 'admin-login' }));
             }}
             onCancel={() => setView('landing')}
           />
@@ -430,6 +566,16 @@ const App: React.FC = () => {
           <Courses
             student={activeStudent}
             courses={state.courses}
+            certificates={state.certificates || []}
+            onCertificateIssued={(newCert) => {
+              setState(prev => {
+                const existing = prev.certificates || [];
+                if (existing.some(c => c.id === newCert.id)) return prev;
+                const updated = [newCert, ...existing];
+                localStorage.setItem('hogaan_certificates', JSON.stringify(updated));
+                return { ...prev, certificates: updated };
+              });
+            }}
             onBack={() => setView('landing')}
             onRegisterRedirect={() => setView('public-register')}
             onLoginRedirect={() => setView('student-login')}
@@ -468,13 +614,29 @@ const App: React.FC = () => {
       case 'pending-list':
         return <PendingList students={state.students} onApprove={approveStudent} onReject={rejectStudent} />;
       case 'list':
-        return <StudentList students={state.students} />;
+        return (
+          <StudentList
+            students={state.students}
+            onApprove={approveStudent}
+            onBlock={blockStudent}
+            onUnblock={unblockStudent}
+            onDelete={deleteStudent}
+          />
+        );
+      case 'activity-log':
+        return (
+          <ActivityMonitor
+            events={activityEvents}
+            onRefresh={() => fetchAdminActivity(adminToken)}
+          />
+        );
       case 'manage-courses':
         return <CourseManager courses={state.courses} onAddCourse={addCourse} onDeleteCourse={deleteCourse} />;
       case 'manage-certificates':
         return (
           <CertificateManager
             certificates={state.certificates || []}
+            adminToken={adminToken}
             onAddCertificate={(newCert) => {
               setState(prev => {
                 const existing = prev.certificates || [];
@@ -537,7 +699,22 @@ const App: React.FC = () => {
     }
   };
 
-  const isAdminView = ['dashboard', 'register', 'list', 'ai-insights', 'pending-list', 'manage-courses', 'manage-certificates', 'student-chat', 'emails-log'].includes(state.view);
+  const isAdminView = ['dashboard', 'register', 'list', 'activity-log', 'ai-insights', 'pending-list', 'manage-courses', 'manage-certificates', 'student-chat', 'emails-log'].includes(state.view);
+
+  if (isAdminView && !adminToken) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col relative">
+        <AdminLogin
+          onSuccess={(token, email) => {
+            setAdminToken(token);
+            setAdminEmail(email);
+          }}
+          onCancel={() => setView('landing')}
+        />
+        <OfflineIndicator />
+      </div>
+    );
+  }
 
   if (!isAdminView) {
     return (
@@ -576,6 +753,16 @@ const App: React.FC = () => {
         <div className="flex-grow">
           {renderView()}
         </div>
+        {showRegistrationNotice && state.view === 'landing' && (
+          <RegistrationAnnouncementModal
+            onRegisterNow={() => {
+              setShowRegistrationNotice(false);
+              setView('public-register');
+            }}
+            onLater={() => setShowRegistrationNotice(false)}
+          />
+        )}
+        <OfflineIndicator />
       </div>
     );
   }
@@ -603,7 +790,13 @@ const App: React.FC = () => {
         ))}
       </div>
 
-      <Sidebar currentView={state.view} setView={setView} students={state.students} />
+      <Sidebar
+        currentView={state.view}
+        setView={setView}
+        students={state.students}
+        adminEmail={adminEmail}
+        onAdminLogout={handleAdminLogout}
+      />
 
       <main className="flex-1 md:ml-64 p-4 md:p-10 transition-all duration-300">
         <div className="md:hidden flex items-center justify-between mb-8 bg-white p-4 rounded-xl shadow-sm border border-slate-200">
@@ -633,14 +826,20 @@ const App: React.FC = () => {
             <button onClick={() => setView('manage-certificates')} className={`p-2 rounded-lg shrink-0 ${state.view === 'manage-certificates' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`} title="Certificates">
               <i className="fas fa-certificate font-bold"></i>
             </button>
-            <button onClick={() => setView('list')} className={`p-2 rounded-lg shrink-0 ${state.view === 'list' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`}>
+            <button onClick={() => setView('list')} className={`p-2 rounded-lg shrink-0 ${state.view === 'list' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`} title="Manage Students">
               <i className="fas fa-users font-bold"></i>
+            </button>
+            <button onClick={() => setView('activity-log')} className={`p-2 rounded-lg shrink-0 ${state.view === 'activity-log' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`} title="Activity Log">
+              <i className="fas fa-stream font-bold"></i>
             </button>
             <button onClick={() => setView('emails-log')} className={`p-2 rounded-lg shrink-0 ${state.view === 'emails-log' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`} title="Sent Emails">
               <i className="fas fa-envelope-open-text font-bold"></i>
             </button>
             <button onClick={() => setView('student-chat')} className={`p-2 rounded-lg shrink-0 ${state.view === 'student-chat' ? 'bg-purple-100/50 text-[#B932B8]' : 'text-slate-400'}`}>
               <i className="fas fa-comments font-bold"></i>
+            </button>
+            <button onClick={handleAdminLogout} className="p-2 rounded-lg shrink-0 text-red-500" title="Admin Sign Out">
+              <i className="fas fa-sign-out-alt font-bold"></i>
             </button>
           </div>
         </div>
@@ -653,6 +852,7 @@ const App: React.FC = () => {
           <p>© {new Date().getFullYear()} HOGAAN English Language Academy. {t('all_rights_reserved')}</p>
         </footer>
       </main>
+      <OfflineIndicator />
     </div>
   );
 };

@@ -6,17 +6,21 @@ interface SidebarProps {
   currentView: string;
   setView: (view: any) => void;
   students: Student[];
+  adminEmail?: string;
+  onAdminLogout?: () => void;
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => {
+const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students, adminEmail, onAdminLogout }) => {
   const { t } = useLanguage();
   const pendingCount = students.filter(s => s.status === StudentStatus.PENDING).length;
+  const blockedCount = students.filter(s => s.status === StudentStatus.BLOCKED).length;
 
   const menuItems = [
     { id: 'dashboard', label: t('dashboard'), icon: 'fa-chart-pie' },
     { id: 'pending-list', label: t('pending_list'), icon: 'fa-clock', badge: pendingCount },
+    { id: 'list', label: 'Manage Students', icon: 'fa-users', badge: blockedCount > 0 ? blockedCount : undefined, badgeColor: 'bg-amber-500' },
+    { id: 'activity-log', label: 'Activity Log', icon: 'fa-stream' },
     { id: 'register', label: t('register'), icon: 'fa-user-plus' },
-    { id: 'list', label: t('approved_students'), icon: 'fa-users' },
     { id: 'manage-courses', label: t('manage_courses'), icon: 'fa-layer-group' },
     { id: 'manage-certificates', label: 'Certificates', icon: 'fa-certificate' },
     { id: 'emails-log', label: 'Sent Emails', icon: 'fa-envelope-open-text' },
@@ -30,12 +34,12 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => 
         <h1 className="text-2xl font-black tracking-wider text-[#B932B8]">HOGAAN</h1>
         <p className="text-xs text-slate-400 mt-1 uppercase tracking-widest">{t('maamulka')}</p>
       </div>
-      <nav className="flex-1 p-4 space-y-2 mt-4">
+      <nav className="flex-1 p-4 space-y-1.5 mt-2 overflow-y-auto">
         {menuItems.map((item) => (
           <button
             key={item.id}
             onClick={() => setView(item.id)}
-            className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-all ${
+            className={`w-full flex items-center justify-between px-4 py-2.5 rounded-lg transition-all cursor-pointer ${
               currentView === item.id
                 ? 'bg-[#B932B8] text-white shadow-lg shadow-purple-900/20'
                 : 'text-slate-400 hover:bg-slate-800 hover:text-white'
@@ -43,33 +47,41 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, students }) => 
           >
             <div className="flex items-center space-x-3">
               <i className={`fas ${item.icon} w-5`}></i>
-              <span className="font-medium">{item.label}</span>
+              <span className="font-medium text-sm">{item.label}</span>
             </div>
             {item.badge !== undefined && item.badge > 0 && (
-              <span className="bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+              <span className={`${item.badgeColor || 'bg-red-500'} text-white text-[10px] font-bold px-2 py-0.5 rounded-full`}>
                 {item.badge}
               </span>
             )}
           </button>
         ))}
 
-        <div className="pt-4 mt-4 border-t border-slate-800">
+        <div className="pt-4 mt-4 border-t border-slate-800 space-y-1.5">
           <button
             onClick={() => setView('landing')}
-            className="w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-[#B932B8] transition-all"
-            title="Back Home"
+            className="w-full flex items-center space-x-3 px-4 py-2.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition-all cursor-pointer"
           >
-            <i className="fas fa-arrow-left w-5"></i>
-            <span className="font-medium">{t('log_out')}</span>
+            <i className="fas fa-home w-5"></i>
+            <span className="font-medium text-sm">Back to Website</span>
           </button>
+          {onAdminLogout && (
+            <button
+              onClick={onAdminLogout}
+              className="w-full flex items-center space-x-3 px-4 py-2.5 rounded-lg text-red-400 hover:bg-red-950/50 hover:text-red-300 transition-all cursor-pointer"
+            >
+              <i className="fas fa-sign-out-alt w-5"></i>
+              <span className="font-medium text-sm">Admin Sign Out</span>
+            </button>
+          )}
         </div>
       </nav>
       <div className="p-4 border-t border-slate-800">
         <div className="flex items-center space-x-3 p-2 bg-slate-800 rounded-lg">
-          <div className="w-8 h-8 rounded-full bg-[#B932B8] flex items-center justify-center text-xs font-bold">AD</div>
+          <div className="w-8 h-8 rounded-full bg-[#B932B8] flex items-center justify-center text-xs font-bold shrink-0">AD</div>
           <div className="overflow-hidden">
-            <p className="text-sm font-medium truncate">{t('admin_user')}</p>
-            <p className="text-xs text-slate-400">{t('main_admin')}</p>
+            <p className="text-xs font-bold truncate text-white">{adminEmail || 'Admin'}</p>
+            <p className="text-[10px] text-emerald-400 font-semibold">Authorized Admin</p>
           </div>
         </div>
       </div>

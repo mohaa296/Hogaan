@@ -11,6 +11,7 @@ const PendingList: React.FC<PendingListProps> = ({ students, onApprove, onReject
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [confirmRejectId, setConfirmRejectId] = useState<string | null>(null);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
+  const [zoomReceiptUrl, setZoomReceiptUrl] = useState<string | null>(null);
   const pendingStudents = students.filter(s => s.status === StudentStatus.PENDING);
 
   const isPaid = (type: string) => type === RegistrationType.PAID || type === 'Paid';
@@ -73,17 +74,32 @@ const PendingList: React.FC<PendingListProps> = ({ students, onApprove, onReject
                     </div>
                   </td>
                   <td className="px-6 py-4">
-                    <div className="flex flex-col">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase w-fit mb-1 ${
-                        isPaid(student.registrationType)
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-blue-100 text-blue-700'
-                      }`}>
-                        {isPaid(student.registrationType) ? 'Paid' : 'Free'}
-                      </span>
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase w-fit ${
+                          isPaid(student.registrationType)
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-blue-100 text-blue-700'
+                        }`}>
+                          {isPaid(student.registrationType) ? 'Paid' : 'Free'}
+                        </span>
+                        {student.paymentMethod && (
+                          <span className="px-2 py-0.5 rounded text-[9px] font-black uppercase bg-slate-100 text-slate-600">
+                            {student.paymentMethod}
+                          </span>
+                        )}
+                      </div>
                       {student.amount && (
                         <span className="text-sm font-bold text-slate-700">
                           {student.currency === 'USD' ? '$' : ''}{student.amount}{student.currency === 'ETB' ? ' ETB' : ''}
+                        </span>
+                      )}
+                      {isPaid(student.registrationType) && (
+                        <span className={`text-[10px] font-bold flex items-center gap-1 ${
+                          student.paymentReceiptUrl ? 'text-emerald-600' : 'text-amber-600'
+                        }`}>
+                          <i className={`fas ${student.paymentReceiptUrl ? 'fa-receipt' : 'fa-exclamation-triangle'} text-[9px]`}></i>
+                          {student.paymentReceiptUrl ? 'Receipt Attached' : 'No Receipt'}
                         </span>
                       )}
                     </div>
@@ -175,6 +191,55 @@ const PendingList: React.FC<PendingListProps> = ({ students, onApprove, onReject
                 </div>
               </div>
 
+              {/* Payment Verification Panel */}
+              <div className="mb-8 p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-black uppercase tracking-widest text-[#10223d] flex items-center gap-2">
+                    <i className="fas fa-shield-alt text-[#B932B8]"></i>
+                    Payment Verification
+                  </h4>
+                  <span className={`text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${
+                    selectedStudent.paymentReceiptUrl
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}>
+                    {selectedStudent.paymentReceiptUrl ? 'Receipt Uploaded' : 'Missing Receipt'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment Method</p>
+                    <p className="font-bold text-slate-800 mt-0.5">{selectedStudent.paymentMethod || 'Not specified'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Transaction ID / Sender</p>
+                    <p className="font-mono font-bold text-slate-800 mt-0.5 break-all">{selectedStudent.paymentReference || 'Not provided'}</p>
+                  </div>
+                </div>
+
+                {selectedStudent.paymentReceiptUrl ? (
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Uploaded Receipt Screenshot (Tap to Zoom)</p>
+                    <button
+                      type="button"
+                      onClick={() => setZoomReceiptUrl(selectedStudent.paymentReceiptUrl || null)}
+                      className="w-full rounded-xl overflow-hidden border border-slate-200 bg-white hover:border-[#B932B8] transition-colors cursor-zoom-in block"
+                    >
+                      <img
+                        src={selectedStudent.paymentReceiptUrl}
+                        alt={`Payment receipt for ${selectedStudent.fullName}`}
+                        className="w-full max-h-60 object-contain mx-auto"
+                      />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                    No payment receipt screenshot was attached to this application. Confirm payment directly before approving.
+                  </div>
+                )}
+              </div>
+
               <div className="flex flex-col md:flex-row gap-4 pt-6 border-t border-slate-100">
                 <button
                   disabled={!!approvingId}
@@ -193,7 +258,7 @@ const PendingList: React.FC<PendingListProps> = ({ students, onApprove, onReject
                   ) : (
                     <>
                       <i className="fas fa-check-circle mr-3"></i>
-                      Approve Application
+                      Verify Payment & Approve
                     </>
                   )}
                 </button>
@@ -239,6 +304,28 @@ const PendingList: React.FC<PendingListProps> = ({ students, onApprove, onReject
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {zoomReceiptUrl && (
+        <div
+          className="fixed inset-0 z-[120] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setZoomReceiptUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setZoomReceiptUrl(null)}
+            className="absolute top-5 right-5 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close receipt preview"
+          >
+            <i className="fas fa-times text-lg"></i>
+          </button>
+          <img
+            src={zoomReceiptUrl}
+            alt="Full payment receipt"
+            className="max-w-full max-h-[90vh] rounded-2xl shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </div>

@@ -34,6 +34,42 @@ const COUNTRIES = [
   "Ukraine", "United Arab Emirates", "United Kingdom", "United States", "Uruguay", "Uzbekistan", "Vanuatu", "Vatican City", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe"
 ];
 
+const PAYMENT_METHODS = [
+  'EVC Plus',
+  'eDahab',
+  'ZAAD',
+  'Telebirr',
+  'CBE Birr',
+  'Bank Transfer'
+] as const;
+
+const compressReceiptImage = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 1000;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Could not process image'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+};
+
 const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) => {
   const [formData, setFormData] = useState({
     fullName: '',
@@ -45,12 +81,17 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
     country: 'Somalia',
     registrationType: RegistrationType.PAID,
     amount: '',
-    currency: 'USD' as 'USD' | 'ETB'
+    currency: 'USD' as 'USD' | 'ETB',
+    paymentMethod: 'EVC Plus',
+    paymentReference: '',
+    paymentReceiptUrl: ''
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [freeNotice, setFreeNotice] = useState(false);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState(false);
+  const [receiptFileName, setReceiptFileName] = useState('');
 
   useEffect(() => {
     if (formData.country === 'Ethiopia') {
@@ -76,9 +117,41 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
     if (formData.registrationType === RegistrationType.PAID && !formData.amount.trim()) {
       newErrors.amount = 'Please enter the payment amount';
     }
+    if (formData.registrationType === RegistrationType.PAID && !formData.paymentReference.trim()) {
+      newErrors.paymentReference = 'Please enter the transaction ID or sender phone number';
+    }
+    if (isPublic && formData.registrationType === RegistrationType.PAID && !formData.paymentReceiptUrl) {
+      newErrors.paymentReceiptUrl = 'Please upload a screenshot or photo of your payment receipt';
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
+  };
+
+  const handleReceiptChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setErrors(prev => ({ ...prev, paymentReceiptUrl: 'Please upload a JPG, PNG, or WEBP image.' }));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrors(prev => ({ ...prev, paymentReceiptUrl: 'Image size must be under 5MB.' }));
+      return;
+    }
+
+    setIsUploadingReceipt(true);
+    setErrors(prev => ({ ...prev, paymentReceiptUrl: '' }));
+    try {
+      const compressed = await compressReceiptImage(file);
+      setFormData(prev => ({ ...prev, paymentReceiptUrl: compressed }));
+      setReceiptFileName(file.name);
+    } catch {
+      setErrors(prev => ({ ...prev, paymentReceiptUrl: 'Could not read that image. Please try another photo.' }));
+    } finally {
+      setIsUploadingReceipt(false);
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -94,6 +167,9 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
         registrationDate: new Date().toLocaleDateString('en-US'),
         amount: formData.registrationType === RegistrationType.PAID ? formData.amount : undefined,
         currency: formData.registrationType === RegistrationType.PAID ? formData.currency : undefined,
+        paymentMethod: formData.registrationType === RegistrationType.PAID ? formData.paymentMethod : undefined,
+        paymentReference: formData.registrationType === RegistrationType.PAID ? formData.paymentReference.trim() : undefined,
+        paymentReceiptUrl: formData.registrationType === RegistrationType.PAID ? formData.paymentReceiptUrl || undefined : undefined,
         status: StudentStatus.PENDING
       };
 
@@ -109,13 +185,17 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
         country: 'Somalia',
         registrationType: RegistrationType.PAID,
         amount: '',
-        currency: 'USD'
+        currency: 'USD',
+        paymentMethod: 'EVC Plus',
+        paymentReference: '',
+        paymentReceiptUrl: ''
       });
+      setReceiptFileName('');
       setErrors({});
       setIsSubmitting(false);
 
       if (!isPublic) {
-        window.alert('Application submitted and waiting for approval!');
+        window.alert('Application submitted and waiting for payment verification!');
       }
     }, 800);
   };
@@ -234,6 +314,139 @@ const StudentForm: React.FC<StudentFormProps> = ({ onAdd, isPublic = false }) =>
               </div>
             </div>
             {errors.amount && <p className="text-xs font-bold text-red-600 flex items-center px-1"><i className="fas fa-exclamation-circle mr-1"></i> {errors.amount}</p>}
+
+            {/* Payment Verification Details */}
+            <div className="pt-4 border-t border-slate-200 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-2 bg-[#10223d] text-white rounded-xl p-4">
+                <div className="flex items-start space-x-3">
+                  <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#B932B8] to-[#3084FB] flex items-center justify-center shrink-0">
+                    <i className="fas fa-shield-alt text-sm"></i>
+                  </div>
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-wider text-purple-200">Payment Verification Required</p>
+                    <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                      Send your course fee to <span className="font-bold text-white">+251906567134 / +251723723088</span>, then enter your transaction ID and upload your receipt screenshot below. Courses unlock after admin approval.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-bold text-slate-700">Payment Method</label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {PAYMENT_METHODS.map((method) => {
+                    const isSelected = formData.paymentMethod === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, paymentMethod: method }))}
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-black transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#10223d] text-white border-[#10223d] shadow-md'
+                            : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400'
+                        }`}
+                      >
+                        {method}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-bold text-slate-700">
+                  Transaction ID / Reference / Sender Number
+                </label>
+                <input
+                  type="text"
+                  value={formData.paymentReference}
+                  onChange={(e) => {
+                    setFormData(prev => ({ ...prev, paymentReference: e.target.value }));
+                    if (errors.paymentReference) setErrors(prev => ({ ...prev, paymentReference: '' }));
+                  }}
+                  className={getInputClass('paymentReference')}
+                  placeholder="e.g., TXN-8849201 or +25261..."
+                />
+                {errors.paymentReference && (
+                  <p className="text-xs font-bold text-red-600 flex items-center px-1">
+                    <i className="fas fa-exclamation-circle mr-1"></i> {errors.paymentReference}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-sm font-bold text-slate-700">
+                  Payment Receipt Screenshot {isPublic ? '(Required)' : '(Optional)'}
+                </label>
+                {formData.paymentReceiptUrl ? (
+                  <div className="bg-white rounded-2xl border border-emerald-300 p-4 flex flex-col sm:flex-row items-center gap-4">
+                    <img
+                      src={formData.paymentReceiptUrl}
+                      alt="Payment receipt preview"
+                      className="w-28 h-28 object-cover rounded-xl border border-slate-200 shrink-0"
+                    />
+                    <div className="flex-1 text-center sm:text-left min-w-0">
+                      <p className="text-xs font-black text-emerald-700 uppercase tracking-wider flex items-center justify-center sm:justify-start gap-1.5">
+                        <i className="fas fa-check-circle"></i>
+                        Receipt Uploaded
+                      </p>
+                      <p className="text-xs text-slate-500 font-medium truncate mt-1">
+                        {receiptFileName || 'receipt-image.jpg'}
+                      </p>
+                      <div className="mt-3 flex items-center justify-center sm:justify-start gap-2">
+                        <label className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer transition-colors">
+                          Change Photo
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handleReceiptChange}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormData(prev => ({ ...prev, paymentReceiptUrl: '' }));
+                            setReceiptFileName('');
+                          }}
+                          className="px-3.5 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold cursor-pointer transition-colors"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <label className={`flex flex-col items-center justify-center w-full py-7 px-4 rounded-2xl border-2 border-dashed cursor-pointer transition-all ${
+                    errors.paymentReceiptUrl
+                      ? 'border-red-400 bg-red-50/70'
+                      : 'border-slate-300 bg-white hover:border-[#B932B8] hover:bg-purple-50/30'
+                  }`}>
+                    <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mb-2.5">
+                      <i className={`fas ${isUploadingReceipt ? 'fa-spinner animate-spin' : 'fa-cloud-upload-alt'} text-xl`}></i>
+                    </div>
+                    <p className="text-xs font-black text-slate-700">
+                      {isUploadingReceipt ? 'Processing receipt image...' : 'Tap to upload payment receipt photo'}
+                    </p>
+                    <p className="text-[11px] text-slate-400 font-medium mt-1">
+                      JPG, PNG, or WEBP (max 5MB)
+                    </p>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleReceiptChange}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+                {errors.paymentReceiptUrl && (
+                  <p className="text-xs font-bold text-red-600 flex items-center px-1">
+                    <i className="fas fa-exclamation-circle mr-1"></i> {errors.paymentReceiptUrl}
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
