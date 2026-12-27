@@ -7,7 +7,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import nodemailer from "nodemailer";
 import { GoogleGenAI, LiveServerMessage, Modality, Type } from "@google/genai";
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const COURSES_FILE = path.join(process.cwd(), "courses.json");
 const STUDENTS_FILE = path.join(process.cwd(), "students.json");
 const NOTIFS_FILE = path.join(process.cwd(), "notifications.json");
@@ -540,6 +540,13 @@ async function startServer() {
   });
 
   // ===== Admin Authentication & Activity Routes =====
+  app.use("/api/admin", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+
   app.get("/api/admin/status", (req, res) => {
     const authConfig = getAdminAuthConfig();
     const session = isValidAdminSession(req);
@@ -1411,12 +1418,24 @@ export class ErrorOverlay extends HTMLElement {}
 
     app.use(vite.middlewares);
   } else {
+    app.all("/api/*all", (_req, res) => {
+      res.status(404).json({ error: "API endpoint not found." });
+    });
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
     app.get("*all", (_req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
+
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith("/api/")) {
+      console.error("[API Error]", req.method, req.path, err);
+      const status = typeof err?.status === "number" ? err.status : 500;
+      return res.status(status).json({ error: err?.message || "Internal server error." });
+    }
+    next(err);
+  });
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: "/api/live/voice" });

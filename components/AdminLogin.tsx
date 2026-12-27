@@ -10,6 +10,8 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, onCancel }) => {
   const [configured, setConfigured] = useState(true);
   const [allowedEmail, setAllowedEmail] = useState('maxmaadcabdi197@gmail.com');
 
+  const [statusError, setStatusError] = useState('');
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -17,19 +19,73 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, onCancel }) => {
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    fetch('/api/admin/status')
-      .then((res) => res.json())
-      .then((data) => {
-        setConfigured(Boolean(data?.configured));
-        if (data?.allowedEmail) {
-          setAllowedEmail(String(data.allowedEmail));
-        }
-      })
-      .catch(() => {
+  const parseJsonSafely = async (res: Response): Promise<{ ok: boolean; data: any; isHtml: boolean }> => {
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const rawText = await res.text();
+    if (!rawText) {
+      return { ok: false, data: null, isHtml: false };
+    }
+    const looksLikeHtml = contentType.includes('text/html') || rawText.trim().startsWith('<');
+    if (looksLikeHtml) {
+      return { ok: false, data: null, isHtml: true };
+    }
+    try {
+      return { ok: true, data: JSON.parse(rawText), isHtml: false };
+    } catch {
+      return { ok: false, data: null, isHtml: false };
+    }
+  };
+
+  const describeUnexpectedResponse = (res: Response, isHtml: boolean): string => {
+    if (res.redirected || res.url.includes('__cookie_check') || res.url.includes('accounts.google.com')) {
+      return 'Your session expired on this device. Please reload the app or open it once in Chrome to refresh your connection.';
+    }
+    if (res.status === 404 || (res.ok && isHtml)) {
+      return 'The admin server endpoint is not reachable on this URL. Please verify the deployed server is running and reload the app.';
+    }
+    if (res.status >= 500) {
+      return `Server error (${res.status}). The backend may be restarting—please try again in a moment.`;
+    }
+    if (isHtml) {
+      return `Unexpected server response (${res.status}). Please reload the app and try again.`;
+    }
+    return `Unable to reach the admin server (HTTP ${res.status}). Please try again.`;
+  };
+
+  const checkAdminStatus = async () => {
+    setStatusLoading(true);
+    setStatusError('');
+    try {
+      const res = await fetch('/api/admin/status', {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const parsed = await parseJsonSafely(res);
+      if (!res.ok || !parsed.ok || !parsed.data) {
         setConfigured(true);
-      })
-      .finally(() => setStatusLoading(false));
+        setStatusError(describeUnexpectedResponse(res, parsed.isHtml));
+        return;
+      }
+      setConfigured(Boolean(parsed.data?.configured));
+      if (parsed.data?.allowedEmail) {
+        setAllowedEmail(String(parsed.data.allowedEmail));
+      }
+    } catch {
+      setConfigured(true);
+      setStatusError(
+        typeof navigator !== 'undefined' && !navigator.onLine
+          ? 'You appear to be offline. Please check your internet connection and tap Retry.'
+          : 'Could not connect to the admin server. Please check your internet connection or reload the app.'
+      );
+    } finally {
+      setStatusLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    checkAdminStatus();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -55,17 +111,30 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, onCancel }) => {
       const endpoint = configured ? '/api/admin/login' : '/api/admin/claim';
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify({ email: cleanEmail, password }),
       });
-      const data = await res.json();
-      if (!res.ok || !data?.token) {
-        setError(data?.error || 'Unable to sign in as admin.');
+      const parsed = await parseJsonSafely(res);
+      if (!parsed.ok || !parsed.data) {
+        setError(describeUnexpectedResponse(res, parsed.isHtml));
         return;
       }
-      onSuccess(data.token, data.email || cleanEmail);
+      if (!res.ok || !parsed.data?.token) {
+        setError(parsed.data?.error || 'Unable to sign in as admin.');
+        return;
+      }
+      onSuccess(parsed.data.token, parsed.data.email || cleanEmail);
     } catch {
-      setError('Network error. Please try again.');
+      setError(
+        typeof navigator !== 'undefined' && !navigator.onLine
+          ? 'You appear to be offline. Connect to the internet and try again.'
+          : 'Unable to reach the server. Please refresh the app or reopen it in your browser, then try again.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -103,7 +172,32 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, onCancel }) => {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
-              {!configured && (
+              {statusError && (
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium leading-relaxed space-y-2.5">
+                  <div className="flex items-start space-x-2">
+                    <i className="fas fa-exclamation-triangle mt-0.5 text-amber-600 shrink-0"></i>
+                    <span className="font-semibold">{statusError}</span>
+                  </div>
+                  <div className="flex items-center space-x-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={checkAdminStatus}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Reload App
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!configured && !statusError && (
                 <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium leading-relaxed">
                   <p className="font-black uppercase tracking-wider mb-1">
                     <i className="fas fa-lock mr-1.5"></i>One-Time Admin Setup

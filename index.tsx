@@ -4,7 +4,24 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import { LanguageProvider } from './LanguageContext';
 
-registerSW({ immediate: true });
+const updateSW = registerSW({
+  immediate: true,
+  onRegisteredSW(_swUrl, registration) {
+    if (!registration) return;
+    const checkUpdate = () => {
+      if (navigator.onLine) {
+        registration.update().catch(() => {});
+      }
+    };
+    window.addEventListener('online', checkUpdate);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkUpdate();
+    });
+  },
+  onNeedRefresh() {
+    updateSW(true);
+  },
+});
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
